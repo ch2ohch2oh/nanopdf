@@ -3,95 +3,140 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NanoPDF: a small, quiet PDF reader for the Mac</title>
-<meta name="description" content="Open a PDF, read it, mark it up. NanoPDF is a small native Mac app with no account and no clutter.">
+<title>NanoPDF: a PDF reader for the Mac</title>
+<meta name="description" content="A fast, quiet PDF reader for the Mac. Read, highlight, comment and fill in forms, without the clutter.">
 <meta property="og:title" content="NanoPDF">
-<meta property="og:description" content="A small, quiet PDF reader for the Mac.">
-<meta property="og:image" content="https://ch2ohch2oh.github.io/nanopdf/notes.png">
+<meta property="og:description" content="A quiet PDF reader for the Mac.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://ch2ohch2oh.github.io/nanopdf/">
+<meta property="og:image" content="https://ch2ohch2oh.github.io/nanopdf/share.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://ch2ohch2oh.github.io/nanopdf/">
 <link rel="icon" href="icon.png">
 <style>
-:root { --ink:#222a38; --soft:#5a6373; --paper:#fff; --desk:#eceef1; --line:#d9dde3; --mark:#ffdc6b; --button:#222a38; --on-button:#fff; color-scheme:light dark }
-@media (prefers-color-scheme:dark) { :root { --ink:#e9ebef; --soft:#a5adba; --paper:#191c22; --desk:#22262e; --line:#363c47; --mark:#6a5200; --button:#ffdc6b; --on-button:#222a38 } }
-* { box-sizing:border-box }
-body { margin:0; background:var(--paper); color:var(--ink); font:17px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif }
-h1,h2 { font-family:Georgia,"Times New Roman",serif; font-weight:400; line-height:1.15; text-wrap:balance; margin:0 }
-h1 { font-size:clamp(2.4rem,6vw,4.1rem); letter-spacing:-.02em; max-width:13em }
-h2 { font-size:clamp(1.65rem,3.4vw,2.2rem) }
-p { margin:0; color:var(--soft); text-wrap:pretty }
-a { color:inherit; text-underline-offset:3px }
-a:focus-visible { outline:3px solid #3b82f6; outline-offset:3px }
-img { display:block; max-width:100%; height:auto }
-mark { background:var(--mark); color:inherit; padding:0 .08em }
-.wrap { width:min(1080px,100% - 40px); margin-inline:auto }
-header { display:flex; align-items:center; justify-content:space-between; padding-block:20px }
-.brand { display:flex; align-items:center; gap:10px; font-weight:600; text-decoration:none }
-.hero { padding-block:56px 48px }
-.hero p { font-size:1.2rem; max-width:34em; margin-block:22px 28px }
-.button { display:inline-block; background:var(--button); color:var(--on-button); text-decoration:none; font-weight:600; padding:12px 22px; border-radius:10px }
-.button:hover { opacity:.88 }
-.needs { display:inline-block; margin-left:16px; font-size:.95rem; color:var(--soft) }
-.stage { background:var(--desk); padding-block:clamp(24px,5vw,64px) }
-.window { border-radius:1.6%/2.3%; box-shadow:0 0 0 1px #0001,0 18px 50px #0003; width:min(960px,100%); margin-inline:auto }
-.row { display:grid; grid-template-columns:5fr 7fr; gap:clamp(24px,5vw,64px); align-items:center; padding-block:clamp(40px,6vw,72px) }
-.row + .row { border-top:1px solid var(--line) }
-.row p { margin-top:14px }
-.shot { border:1px solid var(--line); border-radius:12px }
-.facts { display:grid; grid-template-columns:repeat(3,1fr); gap:36px; padding-block:clamp(40px,6vw,72px) }
-.facts h3 { margin:0 0 6px; font-size:1.05rem }
-.end { border-top:1px solid var(--line); padding-block:clamp(48px,7vw,84px) }
-.end p { margin-block:14px 26px }
-@media (max-width:720px) {
-  .hero { padding-block:28px 36px }
-  .row,.facts { grid-template-columns:1fr }
-  .needs { display:block; margin:14px 0 0 }
+:root { --ink:#16181d; --soft:#626873; --line:#e6e7ea; --tint:#f5f5f6; color-scheme:light }
+* { box-sizing:border-box; margin:0 }
+body { background:#fff; color:var(--ink); font:17px/1.55 -apple-system,BlinkMacSystemFont,"Helvetica Neue","Segoe UI",sans-serif; -webkit-font-smoothing:antialiased }
+h1,h2 { font-weight:650; text-wrap:balance }
+h1 { font-size:clamp(2.6rem,6.4vw,4.6rem); line-height:1.04; letter-spacing:-.034em }
+h2 { font-size:clamp(1.8rem,3.8vw,2.7rem); line-height:1.1; letter-spacing:-.026em }
+h3 { font-size:1.06rem; font-weight:600; letter-spacing:-.01em }
+p { color:var(--soft); text-wrap:pretty }
+img,video { display:block; max-width:100%; height:auto }
+a { color:inherit }
+:focus-visible { outline:3px solid #2f7cf6; outline-offset:3px; border-radius:6px }
+.wrap { width:min(1080px,100% - 48px); margin-inline:auto }
+header { display:flex; align-items:center; justify-content:space-between; height:68px; font-size:.95rem }
+header a { text-decoration:none }
+header a:last-child { color:var(--soft) }
+header a:last-child:hover { color:var(--ink) }
+.brand { display:flex; align-items:center; gap:8px; font-weight:600 }
+.hero { text-align:center; padding-block:clamp(48px,8vw,96px) clamp(40px,6vw,64px) }
+.hero p { font-size:clamp(1.1rem,2vw,1.3rem); max-width:31em; margin:22px auto 30px }
+.button { display:inline-block; background:var(--ink); color:#fff; text-decoration:none; font-weight:550; padding:12px 24px; border-radius:99px }
+.button:hover { background:#343842 }
+.hero small { display:block; margin-top:14px; font-size:.86rem; color:var(--soft) }
+.demo { position:relative }
+.window { width:100%; border-radius:2.1%/3.4%; box-shadow:0 0 0 1px #00000014,0 2px 6px #0000000d,0 32px 80px -16px #00000040 }
+.pause { position:absolute; right:0; top:calc(100% + 14px); background:none; border:0; padding:6px; font:inherit; font-size:.84rem; color:var(--soft); cursor:pointer }
+.pause:hover { color:var(--ink) }
+.mark { padding-block:clamp(110px,14vw,176px) clamp(80px,11vw,136px) }
+.head { max-width:36em; margin-bottom:44px }
+.head p { font-size:1.12rem; margin-top:14px }
+.pair { display:grid; grid-template-columns:1.75fr 1fr; gap:20px }
+.card { background:var(--tint); border-radius:20px; overflow:hidden; display:flex; flex-direction:column }
+.pic { flex:1; display:grid; place-items:center; padding:40px 36px 0 }
+.pic img { border-radius:10px; box-shadow:0 0 0 1px #00000010,0 10px 30px -10px #00000026 }
+.words { padding:30px 36px 34px; min-height:146px }
+.words p { margin-top:4px; font-size:.98rem }
+.night { background:#0e0f11; color:#f3f4f6; padding-block:clamp(80px,11vw,136px) }
+.night p { color:#a0a5af }
+.night .head { text-align:center; margin-inline:auto }
+.night p { text-wrap:balance }
+.night .window { box-shadow:0 0 0 1px #ffffff1f }
+.details { padding-block:clamp(80px,11vw,136px) }
+.details dl { display:grid; grid-template-columns:repeat(2,1fr); column-gap:56px; margin-top:36px }
+.details dl div { border-top:1px solid var(--line); padding-block:20px }
+dt { font-weight:600 }
+dd { color:var(--soft); margin:2px 0 0; font-size:.98rem }
+.end { text-align:center; padding-bottom:clamp(80px,11vw,136px) }
+.end h2 { margin-bottom:28px }
+footer { border-top:1px solid var(--line); color:var(--soft); font-size:.86rem }
+footer .wrap { display:flex; justify-content:space-between; padding-block:24px }
+@media (max-width:760px) {
+  .pair,.details dl { grid-template-columns:1fr }
+  .pic { padding:28px 22px 0 } .words { padding:24px 24px 28px; min-height:0 }
+  .head { margin-bottom:32px }
 }
 </style>
 </head>
 <body>
 <header class="wrap">
-  <a class="brand" href="./"><img src="icon.png" width="36" height="36" alt="">NanoPDF</a>
+  <a class="brand" href="./"><img src="icon.png" width="30" height="30" alt="">NanoPDF</a>
   <a href="https://github.com/ch2ohch2oh/nanopdf">GitHub</a>
 </header>
 <main>
   <section class="hero wrap">
-    <h1>A PDF reader that <mark>keeps to the page</mark></h1>
-    <p>Open a PDF, read it, mark what matters. NanoPDF is a small native Mac app with one short toolbar and no account.</p>
-    <a class="button" href="https://github.com/ch2ohch2oh/nanopdf">Get NanoPDF on GitHub</a>
-    <span class="needs">For macOS 15 or later</span>
+    <h1>Your PDF, front and center.</h1>
+    <p>NanoPDF is a quiet PDF reader for the Mac. Read, highlight and take notes, with nothing else on screen to get past.</p>
+    <a class="button" href="https://github.com/ch2ohch2oh/nanopdf">Get it on GitHub</a>
+    <small>macOS 15 or later</small>
   </section>
-  <div class="stage"><div class="wrap">
-    <picture>
-      <source media="(prefers-reduced-motion: reduce)" srcset="notes.png">
-      <img class="window" src="demo.gif" width="960" height="652" alt="A sentence is highlighted, a phrase gets a comment, a note is added to the margin, and all three appear in the Notes list.">
-    </picture>
-  </div></div>
-  <div class="wrap">
-    <section class="row">
-      <div><h2>Select text and the tools come to you</h2>
-      <p>Choose a highlight color, underline, strike through, comment or copy, right beside the words you picked.</p></div>
-      <img class="shot" src="select.png" width="1190" height="500" loading="lazy" alt="Selected text with a small bar of highlight colors and tools above it">
-    </section>
-    <section class="row">
-      <div><h2>Write it down where you thought it</h2>
-      <p>Comment on a phrase or put a note anywhere on the page. The Notes list gathers them all, and one button copies the lot.</p></div>
-      <img class="shot" src="comment.png" width="1190" height="500" loading="lazy" alt="A comment being written on a highlighted phrase">
-    </section>
-    <section class="row">
-      <div><h2>Dark pages for late reading</h2>
-      <p>Turn the whole page dark, not just the window around it. Your PDF itself stays the same.</p></div>
-      <img src="dark.png" width="1920" height="1304" loading="lazy" alt="NanoPDF with dark pages and the contents list open">
-    </section>
+  <div class="demo wrap">
+    <video class="window" src="demo.mp4" poster="notes.png" width="2160" height="1344" autoplay muted loop playsinline aria-label="A sentence is highlighted, a phrase gets a comment, a note is added to the page, and all three appear in the Notes list."></video>
+    <button class="pause" type="button" hidden>Pause</button>
   </div>
-  <div class="stage"><section class="wrap facts" style="padding-block:0">
-    <div><h3>Saves only when you ask</h3><p>Your file changes when you press Save, and not before. Signed PDFs get a warning first.</p></div>
-    <div><h3>Notes live in the PDF</h3><p>Highlights and comments are standard PDF annotations, kept in the file instead of a separate library.</p></div>
-    <div><h3>Stays on your Mac</h3><p>There is no sign-in and no tracking. The app contains no network code at all.</p></div>
-  </section></div>
-  <section class="wrap end" style="border:0">
-    <h2>Also there when you need it</h2>
-    <p>Search, page thumbnails, two pages side by side, fillable forms and printing. Each file reopens where you left off.</p>
-    <a class="button" href="https://github.com/ch2ohch2oh/nanopdf">Get NanoPDF on GitHub</a>
+
+  <section class="mark wrap">
+    <div class="head">
+      <h2>Mark it up as you read.</h2>
+      <p>The tools appear when you select text and leave when you’re done.</p>
+    </div>
+    <div class="pair">
+      <div class="card">
+        <div class="pic"><img src="select.png" width="1360" height="410" loading="lazy" alt="Selected text with highlight colors and tools just above it"></div>
+        <div class="words"><h3>Right where you’re looking</h3><p>Highlight in four colors, underline, strike through, comment or copy.</p></div>
+      </div>
+      <div class="card">
+        <div class="pic"><img src="list.png" width="239" height="230" loading="lazy" alt="A list of three notes with the text they belong to"></div>
+        <div class="words"><h3>All your notes together</h3><p>Click one to jump to it, or copy the whole list.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="night">
+    <div class="wrap">
+      <div class="head"><h2>Easy on the eyes at night.</h2><p>Dark Pages turns the paper dark, not just the window. Your file stays as it was.</p></div>
+      <img class="window" src="dark.png" width="2160" height="1344" loading="lazy" alt="NanoPDF with dark pages and the contents list open">
+    </div>
+  </section>
+
+  <section class="details wrap">
+    <h2>The small things, done properly.</h2>
+    <dl>
+      <div><dt>Picks up where you left off</dt><dd>Every file reopens at the same place.</dd></div>
+      <div><dt>Saves when you say so</dt><dd>Your PDF changes only when you press Save.</dd></div>
+      <div><dt>Notes stay in the PDF</dt><dd>They’re standard annotations, saved in the file itself.</dd></div>
+      <div><dt>Forms</dt><dd>Fill them in, save your answers and print.</dd></div>
+      <div><dt>Careful with signed files</dt><dd>You get a warning before a change affects a signature.</dd></div>
+      <div><dt>Private</dt><dd>No account, no tracking and no network code.</dd></div>
+    </dl>
+  </section>
+
+  <section class="end wrap">
+    <h2>Open something good.</h2>
+    <a class="button" href="https://github.com/ch2ohch2oh/nanopdf">Get it on GitHub</a>
   </section>
 </main>
+<footer><div class="wrap"><span>NanoPDF</span><a href="https://github.com/ch2ohch2oh/nanopdf">Source code</a></div></footer>
+<script>
+const video = document.querySelector("video"), button = document.querySelector(".pause");
+const label = () => { button.textContent = video.paused ? "Play" : "Pause" };
+button.hidden = false;
+button.onclick = () => video.paused ? video.play() : video.pause();
+video.onplay = video.onpause = label;
+if (matchMedia("(prefers-reduced-motion: reduce)").matches) { video.autoplay = false; video.pause() }
+label();
+</script>
 </body>
 </html>
