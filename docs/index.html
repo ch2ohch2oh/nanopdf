@@ -36,6 +36,13 @@ header a:last-child:hover { color:var(--ink) }
 .button { display:inline-block; background:var(--ink); color:#fff; text-decoration:none; font-weight:550; padding:12px 24px; border-radius:99px }
 .button:hover { background:#343842 }
 .hero small { display:block; margin-top:14px; font-size:.86rem; color:var(--soft) }
+.first { width:min(30em,100%); margin:14px auto 0; font-size:.92rem }
+.first summary { display:inline-block; cursor:pointer; color:var(--soft); text-decoration:underline; text-underline-offset:3px; list-style:none }
+.first summary::-webkit-details-marker { display:none }
+.first summary:hover { color:var(--ink) }
+.first ol { text-align:left; background:var(--tint); border-radius:14px; margin:14px 0 10px; padding:18px 24px 18px 42px }
+.first li + li { margin-top:8px }
+.hero .first p,.first p { font-size:inherit; margin:0 auto }
 .demo { position:relative }
 .window { width:100%; border-radius:2.1%/3.4%; box-shadow:0 0 0 1px #00000014,0 2px 6px #0000000d,0 32px 80px -16px #00000040 }
 .pause { position:absolute; right:0; top:calc(100% + 14px); background:none; border:0; padding:6px; font:inherit; font-size:.84rem; color:var(--soft); cursor:pointer }
@@ -79,8 +86,17 @@ footer .wrap { display:flex; justify-content:space-between; padding-block:24px }
   <section class="hero wrap">
     <h1>Your PDF, front and center.</h1>
     <p>NanoPDF is a quiet PDF reader for the Mac. Read, highlight and take notes, with nothing else on screen to get past.</p>
-    <a class="button" href="https://github.com/ch2ohch2oh/nanopdf">Get it on GitHub</a>
-    <small>macOS 15 or later</small>
+    <a class="button" href="https://github.com/ch2ohch2oh/nanopdf/releases/latest/download/NanoPDF.zip">Download for Mac</a>
+    <small>Version 1.0 for macOS 15 or later. Under 1 MB.</small>
+    <details class="first">
+      <summary>Opening it the first time</summary>
+      <ol>
+        <li>Unzip the download and drag NanoPDF to Applications.</li>
+        <li>Open it. macOS will say it can’t verify the app, because it isn’t notarized by Apple. Close the message.</li>
+        <li>Go to <b>System Settings › Privacy &amp; Security</b> and click <b>Open Anyway</b>.</li>
+      </ol>
+      <p>You do this once for each version. Prefer not to? <a href="https://github.com/ch2ohch2oh/nanopdf#build-it">Build it from source</a>.</p>
+    </details>
   </section>
   <div class="demo wrap">
     <video class="window" src="demo.mp4" poster="notes.png" width="2160" height="1344" autoplay muted loop playsinline aria-label="A sentence is highlighted, a phrase gets a comment, a note is added to the page, and all three appear in the Notes list."></video>
@@ -125,7 +141,16 @@ footer .wrap { display:flex; justify-content:space-between; padding-block:24px }
 
   <section class="end wrap">
     <h2>Open something good.</h2>
-    <a class="button" href="https://github.com/ch2ohch2oh/nanopdf">Get it on GitHub</a>
+    <a class="button" href="https://github.com/ch2ohch2oh/nanopdf/releases/latest/download/NanoPDF.zip">Download for Mac</a>
+    <details class="first">
+      <summary>Opening it the first time</summary>
+      <ol>
+        <li>Unzip the download and drag NanoPDF to Applications.</li>
+        <li>Open it. macOS will say it can’t verify the app, because it isn’t notarized by Apple. Close the message.</li>
+        <li>Go to <b>System Settings › Privacy &amp; Security</b> and click <b>Open Anyway</b>.</li>
+      </ol>
+      <p>You do this once for each version. Prefer not to? <a href="https://github.com/ch2ohch2oh/nanopdf#build-it">Build it from source</a>.</p>
+    </details>
   </section>
 </main>
 <footer><div class="wrap"><span>NanoPDF</span><a href="https://github.com/ch2ohch2oh/nanopdf">Source code</a></div></footer>
@@ -137,6 +162,8 @@ button.onclick = () => video.paused ? video.play() : video.pause();
 video.onplay = video.onpause = label;
 if (matchMedia("(prefers-reduced-motion: reduce)").matches) { video.autoplay = false; video.pause() }
 label();
+// Show the first-open steps as soon as the download starts.
+document.querySelectorAll(".button").forEach(link => link.addEventListener("click", () => { link.parentElement.querySelector("details").open = true }));
 </script>
 </body>
 </html>

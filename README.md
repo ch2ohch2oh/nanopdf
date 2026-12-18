@@ -2,9 +2,19 @@
 
 A small, quiet PDF reader for the Mac.
 
-**[See the NanoPDF website →](https://ch2ohch2oh.github.io/nanopdf/)**
+**[Download for Mac](https://github.com/ch2ohch2oh/nanopdf/releases/latest/download/NanoPDF.zip)** · [Website](https://ch2ohch2oh.github.io/nanopdf/)
 
 [![Highlighting a sentence, commenting on a phrase and adding a note in NanoPDF](docs/demo.gif)](https://ch2ohch2oh.github.io/nanopdf/)
+
+## Install
+
+You need macOS 15 or later. The download works on Apple silicon and Intel Macs, but has only been tested on Apple silicon.
+
+1. [Download NanoPDF](https://github.com/ch2ohch2oh/nanopdf/releases/latest/download/NanoPDF.zip), unzip it and drag it to Applications.
+2. Open it. macOS will say it can't verify the app, because it isn't notarized by Apple. Close the message.
+3. Go to **System Settings > Privacy & Security**, scroll down and click **Open Anyway**.
+
+You only need to do this once for each version.
 
 ## What it does
 
