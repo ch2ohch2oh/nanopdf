@@ -2,7 +2,9 @@
 
 A small, quiet PDF reader for the Mac.
 
-![Highlighting a sentence, commenting on a phrase and adding a note in NanoPDF](docs/demo.gif)
+**[See the NanoPDF website →](https://ch2ohch2oh.github.io/nanopdf/)**
+
+[![Highlighting a sentence, commenting on a phrase and adding a note in NanoPDF](docs/demo.gif)](https://ch2ohch2oh.github.io/nanopdf/)
 
 ## What it does
 
