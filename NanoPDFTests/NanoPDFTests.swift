@@ -1,0 +1,666 @@
+import PDFKit
+import XCTest
+@testable import NanoPDF
+
+/// Makes a real PDF with selectable text, one line per entry.
+func makePDF(pages: [[String]], password: String? = nil, outline: [String: Any]? = nil) -> Data {
+    let data = NSMutableData()
+    var box = CGRect(x: 0, y: 0, width: 612, height: 792)
+    var options: [CFString: Any] = [:]
+    if let password {
+        options[kCGPDFContextUserPassword] = password
+        options[kCGPDFContextOwnerPassword] = password + "-owner"
+    }
+    let context = CGContext(consumer: CGDataConsumer(data: data)!, mediaBox: &box, options as CFDictionary)!
+    for lines in pages {
+        context.beginPDFPage(nil)
+        for (row, text) in lines.enumerated() {
+            let line = CTLineCreateWithAttributedString(NSAttributedString(
+                string: text, attributes: [.font: NSFont(name: "Helvetica", size: 14)!]))
+            context.textPosition = CGPoint(x: 72, y: 700 - CGFloat(row) * 22)
+            CTLineDraw(line, context)
+        }
+        context.endPDFPage()
+    }
+    if let outline { CGPDFContextSetOutline(context, outline as CFDictionary) }
+    context.closePDF()
+    return data as Data
+}
+
+@MainActor
+final class NanoPDFTests: XCTestCase {
+    override class func setUp() { _ = NSApplication.shared }
+
+    private func open(_ data: Data) throws -> (PDFFileDocument, ReaderModel) {
+        let document = PDFFileDocument()
+        try document.read(from: data, ofType: "com.adobe.pdf")
+        let model = ReaderModel(document: document)
+        model.canvas.setFrameSize(NSSize(width: 900, height: 700))
+        return (document, model)
+    }
+
+    private func highlights(in pdf: PDFDocument) -> [PDFAnnotation] {
+        (0..<pdf.pageCount).flatMap { pdf.page(at: $0)!.annotations }.filter { $0.type == "Highlight" }
+    }
+
+    func testHighlightSurvivesSavingAndReopening() throws {
+        let (document, model) = try open(makePDF(pages: [["The first line of text", "The second line of text"], ["Other page"]]))
+        let page = document.pdf.page(at: 0)!
+        model.canvas.setCurrentSelection(page.selection(for: NSRange(location: 4, length: 30)), animate: false)
+        model.choose(Ink.all[1])
+        XCTAssertEqual(highlights(in: document.pdf).count, 1)
+
+        let saved = try XCTUnwrap(PDFDocument(data: document.data(ofType: "com.adobe.pdf")))
+        let found = try XCTUnwrap(highlights(in: saved).first)
+        XCTAssertEqual(found.quadrilateralPoints?.count, 8, "one box for each of the two lines")
+        XCTAssertEqual(Ink.matching(found.color)?.name, "Green")
+        XCTAssertEqual(saved.string, document.pdf.string)
+    }
+
+    /// Runs each step as its own undo step, as separate clicks would be.
+    private func steps(_ document: PDFFileDocument) throws -> (UndoManager, (() -> Void) -> Void) {
+        let undo = try XCTUnwrap(document.undoManager)
+        undo.groupsByEvent = false
+        return (undo, { work in undo.beginUndoGrouping(); work(); undo.endUndoGrouping() })
+    }
+
+    private func marks(in pdf: PDFDocument) -> [Mark] {
+        (0..<pdf.pageCount).flatMap { Mark.all(on: pdf.page(at: $0)!) }
+    }
+
+    func testAnnotationCanBeFoundRestyledRemovedAndUndone() throws {
+        let (document, model) = try open(makePDF(pages: [["Click on these words"]]))
+        let (undo, step) = try steps(document)
+        let page = document.pdf.page(at: 0)!
+        let words = try XCTUnwrap(page.selection(for: NSRange(location: 0, length: 8)))
+        step { model.canvas.setCurrentSelection(words, animate: false); model.choose(Ink.all[0]) }
+        let box = words.bounds(for: page)
+        func current() throws -> Mark { try XCTUnwrap(Mark.at(CGPoint(x: box.midX, y: box.midY), on: page)) }
+        XCTAssertNil(Mark.at(CGPoint(x: 400, y: 200), on: page))
+
+        step { model.bubble = .init(frame: .zero, mark: try? current()); model.choose(Ink.all[2]) }
+        XCTAssertEqual(Ink.matching(try current().annotation.color)?.name, "Blue")
+        step { model.bubble = .init(frame: .zero, mark: try? current()); model.apply(.strikethrough) }
+        XCTAssertEqual(try current().kind, .strikethrough)
+        XCTAssertEqual(Ink.matching(try current().annotation.color)?.name, "Blue", "changing style keeps the color")
+        step { model.bubble = .init(frame: .zero, mark: try? current()); model.removeBubbleMark() }
+        XCTAssertTrue(marks(in: document.pdf).isEmpty)
+        undo.undo()
+        XCTAssertEqual(try current().kind, .strikethrough)
+        undo.undo()
+        XCTAssertEqual(try current().kind, .highlight)
+        undo.undo()
+        XCTAssertEqual(Ink.matching(try current().annotation.color)?.name, "Yellow")
+        undo.undo()
+        XCTAssertTrue(marks(in: document.pdf).isEmpty)
+        undo.redo()
+        XCTAssertEqual(marks(in: document.pdf).count, 1)
+    }
+
+    func testEveryKindAndCommentIsSavedInAStandardForm() throws {
+        let (document, model) = try open(makePDF(pages: [["Highlight me", "Underline me", "Strike me", "Comment on me"]]))
+        let page = document.pdf.page(at: 0)!
+        let text = try XCTUnwrap(page.string) as NSString
+        func select(_ words: String) { model.canvas.setCurrentSelection(page.selection(for: text.range(of: words)), animate: false) }
+        select("Highlight me"); model.apply(.highlight)
+        select("Underline me"); model.apply(.underline)
+        select("Strike me"); model.apply(.strikethrough)
+        select("Comment on me"); model.startComment()
+        model.draft = "  Très utile, 重要  "
+        model.bubble = nil
+        XCTAssertTrue(document.isDocumentEdited || document.undoManager?.canUndo == true)
+
+        let data = try document.data(ofType: "com.adobe.pdf")
+        let saved = try XCTUnwrap(PDFDocument(data: data))
+        let notes = marks(in: saved).map { Note(mark: $0, page: 0) }
+        XCTAssertEqual(notes.map(\.mark.kind), [.highlight, .underline, .strikethrough, .highlight])
+        XCTAssertEqual(notes.map(\.quote), ["Highlight me", "Underline me", "Strike me", "Comment on me"])
+        XCTAssertEqual(notes.last?.comment, "Très utile, 重要")
+        XCTAssertEqual(marks(in: saved).compactMap(\.annotation.userName), [], "the reader's name stays out of the file")
+
+        // Read the raw file without PDFKit, the way another app would.
+        let file = try XCTUnwrap(CGPDFDocument(CGDataProvider(data: data as CFData)!))
+        defer { withExtendedLifetime(file) {} }
+        let raw = try XCTUnwrap(file.page(at: 1)?.dictionary)
+        var list: CGPDFArrayRef?
+        XCTAssertTrue(CGPDFDictionaryGetArray(raw, "Annots", &list))
+        guard list != nil else { return }
+        var seen: [String] = []
+        for index in 0..<CGPDFArrayGetCount(list!) {
+            var entry: CGPDFDictionaryRef?, name: UnsafePointer<CChar>?, quads: CGPDFArrayRef?, picture: CGPDFDictionaryRef?
+            guard CGPDFArrayGetDictionary(list!, index, &entry), CGPDFDictionaryGetName(entry!, "Subtype", &name) else { continue }
+            let kind = String(cString: name!)
+            guard Mark.Kind(rawValue: kind) != nil else { continue }
+            seen.append(kind)
+            XCTAssertTrue(CGPDFDictionaryGetArray(entry!, "QuadPoints", &quads), "\(kind) has no text boxes")
+            XCTAssertTrue(CGPDFDictionaryGetDictionary(entry!, "AP", &picture), "\(kind) has no drawing for other apps")
+        }
+        XCTAssertEqual(seen.sorted(), ["Highlight", "Highlight", "StrikeOut", "Underline"])
+    }
+
+    func testCommentCanBeEditedClearedAndUndone() throws {
+        let (document, model) = try open(makePDF(pages: [["Some words"]]))
+        let (undo, step) = try steps(document)
+        let page = document.pdf.page(at: 0)!
+        step {
+            model.canvas.setCurrentSelection(page.selection(for: NSRange(location: 0, length: 4)), animate: false)
+            model.startComment()
+            model.draft = "First"
+            model.bubble = nil
+        }
+        let mark = try XCTUnwrap(marks(in: document.pdf).first)
+        XCTAssertEqual(mark.comment, "First")
+        step { model.clicked(mark); XCTAssertEqual(model.draft, "First"); model.draft = ""; model.bubble = nil }
+        XCTAssertEqual(mark.comment, "")
+        XCTAssertNil(Mark.badge(for: mark.annotation))
+        undo.undo()
+        XCTAssertEqual(mark.comment, "First")
+        XCTAssertNotNil(Mark.badge(for: mark.annotation))
+    }
+
+    func testMarkingTheSameWordsAgainDoesNotStack() throws {
+        let (document, model) = try open(makePDF(pages: [["Some words"]]))
+        let page = document.pdf.page(at: 0)!
+        func select() { model.canvas.setCurrentSelection(page.selection(for: NSRange(location: 0, length: 4)), animate: false) }
+        select(); model.startComment(); model.draft = "Keep this"; model.bubble = nil
+        select(); model.choose(Ink.all[3])
+        XCTAssertEqual(marks(in: document.pdf).count, 1)
+        XCTAssertEqual(marks(in: document.pdf).first?.comment, "Keep this")
+        select(); model.apply(.underline)
+        XCTAssertEqual(marks(in: document.pdf).count, 2, "an underline can sit on top of a highlight")
+    }
+
+    func testSavingKeepsAnnotationsAndLinksFromOtherApps() throws {
+        let original = try XCTUnwrap(PDFDocument(data: makePDF(pages: [["Linked words"], ["Two"]])))
+        let first = original.page(at: 0)!
+        let link = PDFAnnotation(bounds: CGRect(x: 72, y: 690, width: 60, height: 20), forType: .link, withProperties: nil)
+        link.url = URL(string: "https://example.com/a")
+        let sticky = PDFAnnotation(bounds: CGRect(x: 300, y: 500, width: 20, height: 20), forType: .text, withProperties: nil)
+        sticky.contents = "From another app"
+        first.addAnnotation(link); first.addAnnotation(sticky)
+
+        let (document, model) = try open(XCTUnwrap(original.dataRepresentation()))
+        let second = document.pdf.page(at: 1)!
+        model.canvas.setCurrentSelection(second.selection(for: NSRange(location: 0, length: 3)), animate: false)
+        model.apply(.underline)
+        model.loadNotes()
+        XCTAssertEqual(model.notes.map(\.page), [0, 1])
+        XCTAssertEqual(model.notes.first?.comment, "From another app")
+
+        let saved = try XCTUnwrap(PDFDocument(data: document.data(ofType: "com.adobe.pdf")))
+        let kept = saved.page(at: 0)!.annotations
+        XCTAssertEqual(kept.first { $0.type == "Link" }?.url?.absoluteString, "https://example.com/a")
+        XCTAssertEqual(kept.first { $0.type == "Text" }?.contents, "From another app")
+    }
+
+    func testNotesListFollowsChangesAndCopiesAsText() throws {
+        let (document, model) = try open(makePDF(pages: [["Alpha beta"], ["Gamma delta"]]))
+        model.loadNotes()
+        XCTAssertTrue(model.notes.isEmpty)
+        func select(_ index: Int, _ length: Int) {
+            model.canvas.setCurrentSelection(document.pdf.page(at: index)!.selection(for: NSRange(location: 0, length: length)), animate: false)
+        }
+        select(1, 5); model.apply(.strikethrough)
+        select(0, 5); model.startComment(); model.draft = "Why?"; model.bubble = nil
+        XCTAssertEqual(model.notes.map(\.quote), ["Alpha", "Gamma"])
+        XCTAssertEqual(Note.text(for: model.notes, title: "Greek.pdf"),
+                       "# Greek.pdf\n\n## Page 1\n\n> Alpha\n\nWhy?\n\n## Page 2\n\n> ~~Gamma~~\n")
+    }
+
+    func testFittedPagesNeverScrollSideways() throws {
+        let (_, model) = try open(makePDF(pages: (1...9).map { ["Page \($0)"] }))
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 900, height: 700), styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = model.canvas
+        for twoPages in [false, true] {
+            if twoPages { model.toggleTwoPages() }
+            for width in [520.0, 640, 901, 1400] {
+                window.setContentSize(CGSize(width: width, height: 640))
+                for fit in [Fit.comfortable, .width, .page] {
+                    model.canvas.setFit(fit)
+                    // Scroll bars settle over a few turns of the run loop, so wait for that, but not for long.
+                    let deadline = Date() + 1
+                    repeat { RunLoop.main.run(until: Date() + 0.01) }
+                    while Date() < deadline && model.canvas.scroller?.horizontalScroller?.isHidden == false
+                    let scroller = try XCTUnwrap(model.canvas.scroller), page = try XCTUnwrap(model.canvas.documentView)
+                    XCTAssertLessThanOrEqual(page.frame.width, scroller.contentView.bounds.width + 0.01, "\(fit) at \(width)")
+                    XCTAssertFalse(scroller.hasHorizontalScroller && scroller.horizontalScroller?.isHidden == false, "sideways scroll bar: \(fit) at \(width), two pages \(twoPages)")
+                }
+            }
+        }
+        model.canvas.zoom(to: 4)
+        XCTAssertTrue(model.canvas.scroller!.hasHorizontalScroller, "zoomed in, the page can still be scrolled sideways")
+    }
+
+    // MARK: Forms
+
+    private func makeForm(password: String? = nil) throws -> Data {
+        let pdf = try XCTUnwrap(PDFDocument(data: makePDF(pages: [["Your name"], ["Two"]], outline: [
+            kCGPDFOutlineChildren as String: [[kCGPDFOutlineTitle as String: "Second", kCGPDFOutlineDestination as String: 2]]])))
+        let field = PDFAnnotation(bounds: CGRect(x: 72, y: 600, width: 200, height: 24), forType: .widget, withProperties: nil)
+        field.widgetFieldType = .text
+        field.fieldName = "name"
+        pdf.page(at: 0)!.addAnnotation(field)
+        guard let password else { return try XCTUnwrap(pdf.dataRepresentation()) }
+        return try XCTUnwrap(pdf.dataRepresentation(options: [PDFDocumentWriteOption.userPasswordOption: password, PDFDocumentWriteOption.ownerPasswordOption: "o"]))
+    }
+
+    /// Fonts whose only entry is /Length1. Healthy ones also have /Length.
+    private func brokenFonts(in data: Data) -> Int {
+        String(decoding: data, as: UTF8.self).matches(of: #/<< \/Length1 \d+ >>/#).count
+    }
+
+    func testFilledFormIsSavedWithoutAMalformedFont() throws {
+        for password in [nil, "pw"] {
+            let (document, model) = try open(makeForm(password: password))
+            if let password { XCTAssertTrue(model.unlock(with: password)) }
+            document.pdf.page(at: 0)!.annotations.first { $0.type == "Widget" }!.widgetStringValue = "Ada Lovelace"
+            if password == nil {
+                XCTAssertGreaterThan(brokenFonts(in: document.pdf.dataRepresentation()!), 0, "PDFKit no longer needs the repair")
+            }
+            let saved = try document.data(ofType: "com.adobe.pdf")
+            XCTAssertEqual(brokenFonts(in: saved), 0)
+            let reopened = try XCTUnwrap(PDFDocument(data: saved))
+            XCTAssertEqual(reopened.isLocked, password != nil, "protection is kept")
+            if let password { XCTAssertTrue(reopened.unlock(withPassword: password)) }
+            XCTAssertEqual(reopened.pageCount, 2)
+            XCTAssertEqual(reopened.page(at: 0)!.annotations.first { $0.type == "Widget" }?.widgetStringValue, "Ada Lovelace")
+            XCTAssertEqual(reopened.outlineRoot?.child(at: 0)?.label, "Second")
+            if let folder = ProcessInfo.processInfo.environment["NANOPDF_SAMPLES"] {
+                try saved.write(to: URL(fileURLWithPath: folder).appending(path: password == nil ? "form.pdf" : "form-pw.pdf"))
+            }
+        }
+    }
+
+    func testTypingInAFormCountsAsAChangeStraightAway() throws {
+        let (document, model) = try open(makeForm())
+        let editor = NSTextView(frame: CGRect(x: 0, y: 0, width: 100, height: 20))
+        NotificationCenter.default.post(name: NSText.didChangeNotification, object: editor)
+        XCTAssertFalse(model.typingInForm, "typing elsewhere doesn't count")
+        model.canvas.addSubview(editor)
+        NotificationCenter.default.post(name: NSText.didChangeNotification, object: editor)
+        XCTAssertTrue(model.typingInForm)
+        NotificationCenter.default.post(name: NSText.didEndEditingNotification, object: editor)
+        XCTAssertFalse(model.typingInForm)
+        _ = document
+    }
+
+    func testSaveButtonSavesWhileAFieldIsStillBeingTyped() throws {
+        final class Spy: PDFFileDocument {
+            var saves = 0
+            override func save(_ sender: Any?) { saves += 1 }
+        }
+        let document = Spy()
+        try document.read(from: makeForm(), ofType: "com.adobe.pdf")
+        document.makeWindowControllers()
+        defer { document.close() }
+        let model = try XCTUnwrap((document.windowControllers.first as? ReaderWindowController)?.model)
+        let editor = NSTextView(frame: CGRect(x: 0, y: 0, width: 100, height: 20))
+        model.canvas.addSubview(editor)
+        XCTAssertEqual(model.canvas.window?.makeFirstResponder(editor), true)
+        editor.insertText("Ada", replacementRange: NSRange(location: 0, length: 0))
+        XCTAssertTrue(model.edited)
+        model.save()
+        XCTAssertEqual(document.saves, 1)
+    }
+
+    func testSavingAnUnfinishedNoteLeavesNothingUnsaved() throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "nanopdf-\(UUID().uuidString).pdf")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let document = PDFFileDocument()
+        try document.read(from: makePDF(pages: [["Words"]]), ofType: "com.adobe.pdf")
+        document.makeWindowControllers()
+        defer { document.close() }
+        let model = try XCTUnwrap((document.windowControllers.first as? ReaderWindowController)?.model)
+        model.canvas.setFrameSize(NSSize(width: 900, height: 700))
+        model.addNote(at: CGPoint(x: 300, y: 400), on: document.pdf.page(at: 0)!)
+        model.draft = "Half a thought"
+        let saved = expectation(description: "saved")
+        document.save(to: url, ofType: "com.adobe.pdf", for: .saveAsOperation) { error in
+            XCTAssertNil(error)
+            saved.fulfill()
+        }
+        wait(for: [saved], timeout: 10)
+        RunLoop.main.run(until: Date() + 0.1)
+        XCTAssertFalse(document.isDocumentEdited)
+        XCTAssertFalse(model.edited, "the Save icon goes away")
+        XCTAssertEqual(marks(in: try XCTUnwrap(PDFDocument(url: url))).map(\.comment), ["Half a thought"])
+        document.undoManager?.undo()
+        XCTAssertTrue(marks(in: document.pdf).isEmpty, "undo still works after saving")
+    }
+
+    func testRepairLeavesOtherFilesAlone() throws {
+        let plain = makePDF(pages: [["Nothing to fix"]])
+        XCTAssertEqual(PDFWriter.repaired(plain), plain)
+        let odd = Data("junk << /Length1 5 >> \nstream\nabcde\nendstream\nendobj junk".utf8)
+        XCTAssertEqual(PDFWriter.repaired(odd), odd)
+    }
+
+    // MARK: Signatures
+
+    private func makeFormPDF(signature: String) -> Data {
+        let objects = ["<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] >> >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                       "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>", "<< /T (Group) /Kids [5 0 R] >>",
+                       "<< /FT /Sig /T (Signature1) /Parent 4 0 R \(signature) >>"]
+        var text = "%PDF-1.7\n", offsets: [Int] = []
+        for (index, object) in objects.enumerated() {
+            offsets.append(text.utf8.count)
+            text += "\(index + 1) 0 obj\n\(object)\nendobj\n"
+        }
+        let table = text.utf8.count
+        text += "xref\n0 6\n0000000000 65535 f \n" + offsets.map { String(format: "%010d 00000 n \n", $0) }.joined()
+        return Data((text + "trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n\(table)\n%%EOF\n").utf8)
+    }
+
+    func testOnlySignedPDFsAreTreatedAsSigned() throws {
+        let signed = try XCTUnwrap(PDFDocument(data: makeFormPDF(signature: "/V << /Type /Sig /ByteRange [0 1 2 3] /Contents <00> >>")))
+        XCTAssertTrue(Signature.isPresent(in: signed))
+        XCTAssertFalse(Signature.isPresent(in: try XCTUnwrap(PDFDocument(data: makeFormPDF(signature: "")))), "an empty signature box")
+        XCTAssertFalse(Signature.isPresent(in: try XCTUnwrap(PDFDocument(data: makeForm()))))
+        XCTAssertFalse(Signature.isPresent(in: try XCTUnwrap(PDFDocument(data: makePDF(pages: [["Plain"]])))))
+    }
+
+    // MARK: Sticky notes
+
+    func testStickyNoteIsAddedMovedSavedAndUndone() throws {
+        let (document, model) = try open(makePDF(pages: [["Words"]]))
+        let (undo, step) = try steps(document)
+        let page = document.pdf.page(at: 0)!
+        model.loadNotes()
+        step { model.addNote(at: CGPoint(x: 300, y: 400), on: page); model.draft = "Look here"; model.finishWriting() }
+        XCTAssertEqual(model.notes.map(\.comment), ["Look here"])
+        let mark = try XCTUnwrap(Mark.at(CGPoint(x: 300, y: 400), on: page))
+        XCTAssertTrue(mark.isSticky)
+        step { model.move(mark, to: Mark.stickyBounds(around: CGPoint(x: 5000, y: -50), on: page)) }
+        XCTAssertTrue(page.bounds(for: .cropBox).contains(mark.annotation.bounds), "can't be dragged off the page")
+
+        let saved = try XCTUnwrap(PDFDocument(data: document.data(ofType: "com.adobe.pdf")))
+        let note = try XCTUnwrap(marks(in: saved).first)
+        XCTAssertTrue(note.isSticky)
+        XCTAssertEqual(note.comment, "Look here")
+        XCTAssertNil(note.annotation.userName)
+
+        undo.undo()
+        XCTAssertEqual(mark.annotation.bounds.midX, 300)
+        undo.undo()
+        XCTAssertTrue(marks(in: document.pdf).isEmpty)
+        undo.redo()
+        XCTAssertEqual(marks(in: document.pdf).map(\.comment), ["Look here"])
+    }
+
+    func testEmptyStickyNoteLeavesNoTrace() throws {
+        let (document, model) = try open(makePDF(pages: [["Words"]]))
+        let page = document.pdf.page(at: 0)!
+        model.addNote(at: CGPoint(x: 300, y: 400), on: page)
+        model.finishWriting()
+        XCTAssertTrue(page.annotations.isEmpty)
+        model.addNote(at: CGPoint(x: 300, y: 400), on: page)
+        model.draft = "Never mind"
+        model.removeBubbleMark()
+        XCTAssertTrue(page.annotations.isEmpty)
+        XCTAssertFalse(document.undoManager?.canUndo ?? false)
+        XCTAssertFalse(document.isDocumentEdited)
+    }
+
+    func testClearingAStickyNoteRemovesItAndUndoBringsItBack() throws {
+        let (document, model) = try open(makePDF(pages: [["Words"]]))
+        let (undo, step) = try steps(document)
+        let page = document.pdf.page(at: 0)!
+        step { model.addNote(at: CGPoint(x: 300, y: 400), on: page); model.draft = "Text"; model.finishWriting() }
+        step { model.clicked(Mark.all(on: page)[0]); model.draft = " "; model.finishWriting() }
+        XCTAssertTrue(page.annotations.isEmpty)
+        undo.undo()
+        XCTAssertEqual(Mark.all(on: page).map(\.comment), ["Text"])
+    }
+
+    func testCommentBeingWrittenCountsAsAChange() throws {
+        let document = PDFFileDocument()
+        try document.read(from: makePDF(pages: [["Words"]]), ofType: "com.adobe.pdf")
+        document.makeWindowControllers()
+        let model = try XCTUnwrap((document.windowControllers.first as? ReaderWindowController)?.model)
+        model.canvas.setFrameSize(NSSize(width: 900, height: 700))
+        XCTAssertFalse(document.isDocumentEdited)
+        model.addNote(at: CGPoint(x: 300, y: 400), on: document.pdf.page(at: 0)!)
+        XCTAssertFalse(model.edited)
+        model.draft = "Half a thou"
+        XCTAssertTrue(document.isDocumentEdited)
+        XCTAssertTrue(model.edited, "the Save button shows")
+        model.finishWriting()
+        XCTAssertEqual(Mark.all(on: document.pdf.page(at: 0)!).map(\.comment), ["Half a thou"])
+
+        let before = model.nameVersion
+        document.fileURL = URL(fileURLWithPath: "/tmp/Renamed copy.pdf")
+        RunLoop.main.run(until: Date() + 0.05)
+        XCTAssertGreaterThan(model.nameVersion, before, "the toolbar picks up the new name")
+        XCTAssertTrue(model.fileName.hasPrefix("Renamed copy"))
+        document.fileURL = nil
+        document.close()
+    }
+
+    func testZoomCanBeTyped() throws {
+        let (document, model) = try open(makePDF(pages: [["Words"]]))
+        for (text, percent) in [("150", 150), ("75%", 75), (" 200 % ", 200), ("62.5", 63), ("5", 20), ("9999", 600)] {
+            model.zoom(toText: text)
+            XCTAssertEqual(model.zoomText, "\(percent)%", "typed \(text)")
+        }
+        for text in ["", "%", "abc", "-50", "0", "1e3", "1.2.3", "inf"] {
+            model.zoom(toText: text)
+            XCTAssertEqual(model.zoomText, "600%", "typed \(text)")
+        }
+        model.canvas.setFit(.width)
+        model.zoom(toText: model.zoomText)
+        XCTAssertEqual(model.fit, .width, "pressing Return without a change keeps the fit")
+        _ = document
+    }
+
+    func testBubbleGrowsWithItsText() throws {
+        let document = PDFFileDocument()
+        try document.read(from: makePDF(pages: [["Some words to mark"]]), ofType: "com.adobe.pdf")
+        document.makeWindowControllers()
+        defer { document.close() }
+        let model = try XCTUnwrap((document.windowControllers.first as? ReaderWindowController)?.model)
+        let window = try XCTUnwrap(model.canvas.window)
+        window.setContentSize(NSSize(width: 900, height: 700))
+        window.layoutIfNeeded()
+        let frame = try XCTUnwrap(window.contentView?.superview)
+        func settle() { RunLoop.main.run(until: Date() + 0.2) }
+        func editors(_ view: NSView) -> [NSTextView] { view.subviews.flatMap { ($0 as? NSTextView).map { [$0] } ?? editors($0) } }
+        func height() throws -> CGFloat { try XCTUnwrap(editors(frame).first?.enclosingScrollView).frame.height }
+        func picture(_ name: String) throws {
+            settle()
+            guard let folder = ProcessInfo.processInfo.environment["NANOPDF_SAMPLES"], let image = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) else { return }
+            frame.cacheDisplay(in: frame.bounds, to: image)
+            try image.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: folder).appending(path: "bubble-\(name).png"))
+        }
+        settle()
+        let page = document.pdf.page(at: 0)!
+        model.addNote(at: CGPoint(x: 300, y: 600), on: page)
+        try picture("1-empty")
+        let one = try height()
+        model.draft = "Ask about clause two"
+        try picture("2-note")
+        XCTAssertEqual(try height(), one, accuracy: 1)
+        model.draft = "Compare this with the figures on page 12 before the meeting, and check the totals"
+        settle()
+        let some = try height()
+        XCTAssertGreaterThan(some, one + 10)
+        model.draft = String(repeating: "A long note. ", count: 120)
+        try picture("3-long")
+        XCTAssertGreaterThan(try height(), some)
+        XCTAssertLessThan(try height(), one * 11, "stops growing and scrolls instead")
+        model.finishWriting()
+
+        let words = try XCTUnwrap(document.pdf.findString("words to mark", withOptions: []).first)
+        model.canvas.setCurrentSelection(words, animate: false)
+        model.bubble = .init(frame: CGRect(x: 300, y: 300, width: 100, height: 16), mark: nil, isWriting: false)
+        try picture("6-selection")
+        model.choose(Ink.all[1])
+        model.clicked(try XCTUnwrap(Mark.all(on: page).first { $0.kind == .highlight }))
+        try picture("7-highlight")
+        model.removeBubbleMark()
+        model.canvas.setCurrentSelection(words, animate: false)
+        model.startComment()
+        model.draft = "Compare this with the figures on page 12 before the meeting"
+        try picture("4-comment")
+        model.apply(.underline)
+        let underlined = try XCTUnwrap(Mark.all(on: page).first { $0.kind == .underline })
+        XCTAssertEqual(underlined.comment, "Compare this with the figures on page 12 before the meeting")
+        model.clicked(underlined)
+        window.appearance = NSAppearance(named: .darkAqua)
+        try picture("5-dark")
+    }
+
+    func testTypingInTheZoomFieldOfTheToolbar() throws {
+        let document = PDFFileDocument()
+        try document.read(from: makePDF(pages: [["Words"]]), ofType: "com.adobe.pdf")
+        document.makeWindowControllers()
+        defer { document.close() }
+        let model = try XCTUnwrap((document.windowControllers.first as? ReaderWindowController)?.model)
+        let window = try XCTUnwrap(model.canvas.window)
+        window.setContentSize(NSSize(width: 1080, height: 700))
+        func settle() { RunLoop.main.run(until: Date() + 0.2) }
+        func fields(_ view: NSView) -> [NSTextField] { view.subviews.flatMap { ($0 as? NSTextField).map { [$0] } ?? fields($0) } }
+        window.layoutIfNeeded()
+        settle()
+        model.canvas.zoom(to: 1.25)
+        settle()
+        let frame = try XCTUnwrap(window.contentView?.superview)
+        let field = try XCTUnwrap(fields(frame).first { $0.isEditable && $0.stringValue == "125%" })
+
+        func type(_ text: String, then command: Selector) throws {
+            XCTAssertTrue(window.makeFirstResponder(field))
+            settle()
+            let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+            XCTAssertEqual(editor.selectedRange().length, (field.stringValue as NSString).length, "typing replaces the old value")
+            editor.insertText(text, replacementRange: editor.selectedRange())
+            settle()
+            if let folder = ProcessInfo.processInfo.environment["NANOPDF_SAMPLES"], let image = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) {
+                frame.cacheDisplay(in: frame.bounds, to: image)
+                try image.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: folder).appending(path: "zoom-\(text).png"))
+            }
+            editor.doCommand(by: command)
+            settle()
+        }
+        try type("180", then: #selector(NSResponder.insertNewline(_:)))
+        XCTAssertEqual(model.zoomText, "180%")
+        XCTAssertEqual(field.stringValue, "180%")
+        let responder = try XCTUnwrap(window.firstResponder as? NSView, "\(String(describing: window.firstResponder))")
+        XCTAssertTrue(responder.isDescendant(of: model.canvas), "the arrow keys scroll again, not \(responder)")
+        try type("90", then: #selector(NSResponder.cancelOperation(_:)))
+        XCTAssertEqual(model.zoomText, "180%", "Esc leaves the zoom alone")
+        XCTAssertEqual(field.stringValue, "180%")
+        try type("huge", then: #selector(NSResponder.insertNewline(_:)))
+        XCTAssertEqual(field.stringValue, "180%")
+        XCTAssertTrue((window.firstResponder as? NSView)?.isDescendant(of: model.canvas) == true)
+    }
+
+    func testJumpOffersTheWayBack() throws {
+        let (_, model) = try open(makePDF(pages: (1...9).map { ["Page \($0)"] }))
+        model.go(toPage: 2); model.dismissBack()
+        model.go(toPage: 6)
+        XCTAssertEqual(model.origin?.page, 2)
+        model.go(toPage: 8)
+        XCTAssertEqual(model.origin?.page, 2, "hopping around keeps the first place")
+        model.goBack()
+        XCTAssertEqual(model.pageIndex, 2)
+        XCTAssertNil(model.origin)
+    }
+
+    func testRotatingTheViewIsNotSaved() throws {
+        let (document, model) = try open(makePDF(pages: [["One"], ["Two"]]))
+        document.pdf.page(at: 1)!.rotation = 180
+        model.rotate()
+        XCTAssertEqual(document.pdf.page(at: 0)!.rotation, 90)
+        let saved = try XCTUnwrap(PDFDocument(data: document.data(ofType: "com.adobe.pdf")))
+        XCTAssertEqual((0..<2).map { saved.page(at: $0)!.rotation }, [0, 180])
+        XCTAssertEqual(document.pdf.page(at: 0)!.rotation, 90, "the view itself stays rotated")
+    }
+
+    func testContentsKeepNestingPagesAndSurviveSaving() throws {
+        func node(_ title: String, _ page: Int, _ children: [[String: Any]] = []) -> [String: Any] {
+            var node: [String: Any] = [kCGPDFOutlineTitle as String: title, kCGPDFOutlineDestination as String: page]
+            if !children.isEmpty { node[kCGPDFOutlineChildren as String] = children }
+            return node
+        }
+        let outline = [kCGPDFOutlineChildren as String: [node("Part", 1, [node("Section", 2)]), node("End", 3)]]
+        let (document, model) = try open(makePDF(pages: [["One"], ["Two"], ["Three"]], outline: outline))
+        let page = document.pdf.page(at: 0)!
+        model.canvas.setCurrentSelection(page.selection(for: page.bounds(for: .cropBox)), animate: false)
+        model.choose(Ink.all[0])
+        model.rotate()
+
+        let saved = try XCTUnwrap(PDFDocument(data: document.data(ofType: "com.adobe.pdf")))
+        for (name, pdf) in [("open", document.pdf), ("saved", saved)] {
+            let chapters = Chapter.list(from: pdf)
+            XCTAssertEqual(chapters.map(\.title), ["Part", "Section", "End"], name)
+            guard chapters.count == 3 else { continue }
+            XCTAssertEqual(chapters.map(\.page), [0, 1, 2])
+            XCTAssertEqual(chapters.map(\.depth), [0, 1, 0])
+            XCTAssertEqual(chapters.map(\.hasChildren), [true, false, false])
+            XCTAssertEqual(chapters[1].parent, 0)
+        }
+    }
+
+    func testPageBoxRejectsPagesThatDoNotExist() throws {
+        let (_, model) = try open(makePDF(pages: (1...5).map { ["Page \($0)"] }))
+        for bad in ["0", "6", "", "two", "-1"] { XCTAssertFalse(model.go(toPageText: bad), bad) }
+        XCTAssertEqual(model.toast?.text, "Enter a page from 1 to 5")
+        XCTAssertTrue(model.go(toPageText: " 5 "))
+        XCTAssertEqual(model.pageIndex, 4)
+    }
+
+    func testFitSettings() throws {
+        let (_, model) = try open(makePDF(pages: [["One"], ["Two"]]))
+        XCTAssertEqual(model.zoom, 1.25, accuracy: 0.01)
+        model.toggleFit()
+        XCTAssertEqual(model.fit, .width)
+        XCTAssertGreaterThan(model.zoom, 1.35)
+        model.toggleFit()
+        XCTAssertEqual(model.fit, .page)
+        XCTAssertLessThan(model.zoom * 792, 700)
+        model.zoomIn()
+        XCTAssertNil(model.fit)
+    }
+
+    func testSearchFindsEveryMatchAndStepsAround() async throws {
+        let (_, model) = try open(makePDF(pages: [["Tide and tide"], ["nothing"], ["the TIDE table"]]))
+        model.openSearch()
+        model.query = "tide"
+        let done = expectation(for: NSPredicate { _, _ in MainActor.assumeIsolated { !model.searching } }, evaluatedWith: nil)
+        await fulfillment(of: [done], timeout: 10)
+        XCTAssertEqual(model.matches.count, 3)
+        XCTAssertEqual(model.matchIndex, 0)
+        model.step(-1)
+        XCTAssertEqual(model.matchIndex, 2)
+        model.step(1)
+        XCTAssertEqual(model.matchIndex, 0)
+        model.closeSearch()
+        XCTAssertTrue(model.matches.isEmpty)
+    }
+
+    func testLockedPDFOpensWithTheRightPasswordAndStaysReadOnly() throws {
+        let (_, model) = try open(makePDF(pages: [["Secret"]], password: "tide"))
+        XCTAssertTrue(model.isLocked)
+        XCTAssertFalse(model.unlock(with: "wrong"))
+        XCTAssertTrue(model.unlock(with: "tide"))
+        XCTAssertEqual(model.pageCount, 1)
+        XCTAssertFalse(model.canAnnotate)
+    }
+
+    func testReadingPlaceIsRememberedPerFile() throws {
+        let name = "NanoPDFTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = ReadingStore(defaults: defaults)
+        let a = URL(fileURLWithPath: "/tmp/a.pdf"), b = URL(fileURLWithPath: "/tmp/b.pdf")
+        let place = ReadingStore.Place(page: 159, pageCount: 337, x: 0, y: 500)
+        store.save(place, for: a)
+        XCTAssertEqual(ReadingStore(defaults: defaults).place(for: a), place)
+        XCTAssertNil(store.place(for: b))
+        let old = Data(#"{"page":3,"pageCount":9,"date":0}"#.utf8)
+        XCTAssertEqual(try JSONDecoder().decode(ReadingStore.Place.self, from: old).page, 3, "older saves still load")
+    }
+
+    func testDamagedFileIsRejected() {
+        XCTAssertThrowsError(try PDFFileDocument().read(from: Data("not a pdf".utf8), ofType: "com.adobe.pdf"))
+    }
+}

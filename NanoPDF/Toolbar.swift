@@ -1,0 +1,194 @@
+import SwiftUI
+
+private struct Separator: View {
+    var body: some View {
+        Rectangle().fill(Color.primary.opacity(0.13)).frame(width: 1, height: 18).padding(.horizontal, 6)
+    }
+}
+
+struct LeadingControls: View {
+    let model: ReaderModel
+
+    var body: some View {
+        HStack(spacing: 2) {
+            Button("Contents", systemImage: "list.bullet") { model.panelOpen.toggle() }
+                .buttonStyle(FlatButtonStyle(isOn: model.panelOpen))
+                .help(model.panelOpen ? "Hide contents (⌥⌘S)" : "Show contents (⌥⌘S)")
+            if !model.compact {
+                Text(model.fileName).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
+                    .frame(maxWidth: max(80, min(260, model.width / 2 - 270)), alignment: .leading)
+                    .fixedSize(horizontal: true, vertical: false).padding(.leading, 8)
+            }
+        }
+        .labelStyle(.iconOnly)
+        .disabled(model.isLocked)
+    }
+}
+
+struct InkRow: View {
+    var current: Ink?
+    let choose: (Ink) -> Void
+
+    var body: some View {
+        HStack(spacing: 7) {
+            ForEach(Ink.all) { ink in
+                Button { choose(ink) } label: {
+                    Circle().fill(Color(nsColor: ink.fill))
+                        .overlay(Circle().strokeBorder(Color.black.opacity(0.15)))
+                        .frame(width: 16, height: 16)
+                        .padding(3)
+                        .overlay(Circle().strokeBorder(Color.secondary, lineWidth: ink == current ? 1.5 : 0))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(ink.name)
+                .help(ink.name)
+            }
+        }
+    }
+}
+
+struct CenterControls: View {
+    let model: ReaderModel
+
+    var body: some View {
+        HStack(spacing: 2) {
+            Button("Zoom out", systemImage: "minus") { model.zoomOut() }.help("Zoom out (⌘−)")
+                .disabled(model.zoom <= Canvas.zoomRange.lowerBound)
+            if !model.compact {
+                ZoomField(model: model)
+            }
+            Button("Zoom in", systemImage: "plus") { model.zoomIn() }.help("Zoom in (⌘+)")
+                .disabled(model.zoom >= Canvas.zoomRange.upperBound)
+            Button(model.fit == .width ? "Fit whole page" : "Fit to width",
+                   systemImage: model.fit == .width ? "arrow.up.and.down.square" : "arrow.left.and.right.square") { model.toggleFit() }
+                .help(model.fit == .width ? "Fit whole page (⌘8)" : "Fit to width (⌘9)")
+            Separator()
+            PageField(model: model)
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(FlatButtonStyle())
+        .disabled(model.isLocked)
+    }
+}
+
+/// Looks like a label until the pointer is over it or it's being typed in.
+private struct ZoomField: View {
+    let model: ReaderModel
+    @State private var text = ""
+    @State private var hovering = false
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextField("Zoom", text: $text)
+            .textFieldStyle(.plain)
+            .multilineTextAlignment(.center)
+            .monospacedDigit()
+            .frame(width: 46, height: 26)
+            .background(RoundedRectangle(cornerRadius: 6).fill(hovering && !focused ? Theme.hover : .clear))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.accentColor, lineWidth: focused ? 2 : 0))
+            .focused($focused)
+            .onHover { hovering = $0 }
+            .help("Type a zoom level")
+            .accessibilityLabel("Zoom")
+            .onSubmit {
+                model.zoom(toText: text)
+                finish()
+            }
+            .onExitCommand { finish() }
+            .onChange(of: model.zoomText, initial: true) { if !focused { text = model.zoomText } }
+            .onChange(of: focused) {
+                if focused {
+                    DispatchQueue.main.async { NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil) }
+                } else {
+                    text = model.zoomText
+                }
+            }
+    }
+
+    private func finish() {
+        text = model.zoomText
+        model.focusPage()
+    }
+}
+
+private struct PageField: View {
+    let model: ReaderModel
+    @State private var text = "1"
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 7) {
+            TextField("Page", text: $text)
+                .textFieldStyle(.plain)
+                .multilineTextAlignment(.center)
+                .monospacedDigit()
+                .frame(width: max(30, CGFloat(String(model.pageCount).count) * 9 + 12), height: 26)
+                .overlay(RoundedRectangle(cornerRadius: 6)
+                    .strokeBorder(focused ? Color.accentColor : Color.primary.opacity(0.28), lineWidth: focused ? 2 : 1))
+                .focused($focused)
+                .accessibilityLabel("Page number")
+                .onSubmit {
+                    _ = model.go(toPageText: text)
+                    finish()
+                }
+                .onExitCommand { finish() }
+            Text("of \(model.pageCount)").monospacedDigit().fixedSize()
+        }
+        .onChange(of: model.pageIndex, initial: true) { if !focused { text = String(model.pageIndex + 1) } }
+        .onChange(of: focused) {
+            if focused {
+                DispatchQueue.main.async { NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil) }
+            } else {
+                text = String(model.pageIndex + 1)
+            }
+        }
+    }
+
+    private func finish() {
+        text = String(model.pageIndex + 1)
+        model.focusPage()
+    }
+}
+
+struct TrailingControls: View {
+    let model: ReaderModel
+
+    var body: some View {
+        HStack(spacing: 2) {
+            // Only shown when there's something to save. It keeps its place so Search never moves.
+            Button { model.save() } label: { SaveIcon() }
+                .accessibilityLabel("Save")
+                .help("Save (⌘S)")
+                .opacity(model.edited ? 1 : 0)
+                .disabled(!model.edited)
+                .accessibilityHidden(!model.edited)
+            Button("Search", systemImage: "magnifyingglass") { model.searchOpen ? model.closeSearch() : model.openSearch() }
+                .buttonStyle(FlatButtonStyle(isOn: model.searchOpen))
+                .help("Search (⌘F)")
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(FlatButtonStyle())
+        .disabled(model.isLocked)
+    }
+}
+
+/// A floppy disk, drawn to match the system's outline icons, which don't include one.
+struct SaveIcon: View {
+    var body: some View {
+        Path { path in
+            // Body, with the top right corner cut off.
+            path.move(to: CGPoint(x: 2.5, y: 0.5))
+            path.addLine(to: CGPoint(x: 10, y: 0.5))
+            path.addLine(to: CGPoint(x: 13.5, y: 4))
+            path.addArc(tangent1End: CGPoint(x: 13.5, y: 13.5), tangent2End: CGPoint(x: 0.5, y: 13.5), radius: 2)
+            path.addArc(tangent1End: CGPoint(x: 0.5, y: 13.5), tangent2End: CGPoint(x: 0.5, y: 0.5), radius: 2)
+            path.addArc(tangent1End: CGPoint(x: 0.5, y: 0.5), tangent2End: CGPoint(x: 10, y: 0.5), radius: 2)
+            path.closeSubpath()
+            // Shutter and label.
+            path.addLines([CGPoint(x: 4, y: 0.5), CGPoint(x: 4, y: 4.5), CGPoint(x: 9, y: 4.5), CGPoint(x: 9, y: 0.5)])
+            path.addLines([CGPoint(x: 3.5, y: 13.5), CGPoint(x: 3.5, y: 8.5), CGPoint(x: 10.5, y: 8.5), CGPoint(x: 10.5, y: 13.5)])
+        }
+        .stroke(style: StrokeStyle(lineWidth: 1.2, lineCap: .round, lineJoin: .round))
+        .frame(width: 14, height: 14)
+    }
+}
