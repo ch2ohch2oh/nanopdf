@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NanoPDF: a small, quiet PDF reader for the Mac</title>
+<meta name="description" content="Open a PDF, read it, mark it up. NanoPDF is a small native Mac app with no account and no clutter.">
+<meta property="og:title" content="NanoPDF">
+<meta property="og:description" content="A small, quiet PDF reader for the Mac.">
+<meta property="og:image" content="https://ch2ohch2oh.github.io/nanopdf/notes.png">
+<link rel="icon" href="icon.png">
+<style>
+:root { --ink:#222a38; --soft:#5a6373; --paper:#fff; --desk:#eceef1; --line:#d9dde3; --mark:#ffdc6b; --button:#222a38; --on-button:#fff; color-scheme:light dark }
+@media (prefers-color-scheme:dark) { :root { --ink:#e9ebef; --soft:#a5adba; --paper:#191c22; --desk:#22262e; --line:#363c47; --mark:#6a5200; --button:#ffdc6b; --on-button:#222a38 } }
+* { box-sizing:border-box }
+body { margin:0; background:var(--paper); color:var(--ink); font:17px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif }
+h1,h2 { font-family:Georgia,"Times New Roman",serif; font-weight:400; line-height:1.15; text-wrap:balance; margin:0 }
+h1 { font-size:clamp(2.4rem,6vw,4.1rem); letter-spacing:-.02em; max-width:13em }
+h2 { font-size:clamp(1.65rem,3.4vw,2.2rem) }
+p { margin:0; color:var(--soft); text-wrap:pretty }
+a { color:inherit; text-underline-offset:3px }
+a:focus-visible { outline:3px solid #3b82f6; outline-offset:3px }
+img { display:block; max-width:100%; height:auto }
+mark { background:var(--mark); color:inherit; padding:0 .08em }
+.wrap { width:min(1080px,100% - 40px); margin-inline:auto }
+header { display:flex; align-items:center; justify-content:space-between; padding-block:20px }
+.brand { display:flex; align-items:center; gap:10px; font-weight:600; text-decoration:none }
+.hero { padding-block:56px 48px }
+.hero p { font-size:1.2rem; max-width:34em; margin-block:22px 28px }
+.button { display:inline-block; background:var(--button); color:var(--on-button); text-decoration:none; font-weight:600; padding:12px 22px; border-radius:10px }
+.button:hover { opacity:.88 }
+.needs { display:inline-block; margin-left:16px; font-size:.95rem; color:var(--soft) }
+.stage { background:var(--desk); padding-block:clamp(24px,5vw,64px) }
+.window { border-radius:1.6%/2.3%; box-shadow:0 0 0 1px #0001,0 18px 50px #0003; width:min(960px,100%); margin-inline:auto }
+.row { display:grid; grid-template-columns:5fr 7fr; gap:clamp(24px,5vw,64px); align-items:center; padding-block:clamp(40px,6vw,72px) }
+.row + .row { border-top:1px solid var(--line) }
+.row p { margin-top:14px }
+.shot { border:1px solid var(--line); border-radius:12px }
+.facts { display:grid; grid-template-columns:repeat(3,1fr); gap:36px; padding-block:clamp(40px,6vw,72px) }
+.facts h3 { margin:0 0 6px; font-size:1.05rem }
+.end { border-top:1px solid var(--line); padding-block:clamp(48px,7vw,84px) }
+.end p { margin-block:14px 26px }
+@media (max-width:720px) {
+  .hero { padding-block:28px 36px }
+  .row,.facts { grid-template-columns:1fr }
+  .needs { display:block; margin:14px 0 0 }
+}
+</style>
+</head>
+<body>
+<header class="wrap">
+  <a class="brand" href="./"><img src="icon.png" width="36" height="36" alt="">NanoPDF</a>
+  <a href="https://github.com/ch2ohch2oh/nanopdf">GitHub</a>
+</header>
+<main>
+  <section class="hero wrap">
+    <h1>A PDF reader that <mark>keeps to the page</mark></h1>
+    <p>Open a PDF, read it, mark what matters. NanoPDF is a small native Mac app with one short toolbar and no account.</p>
+    <a class="button" href="https://github.com/ch2ohch2oh/nanopdf">Get NanoPDF on GitHub</a>
+    <span class="needs">For macOS 15 or later</span>
+  </section>
+  <div class="stage"><div class="wrap">
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="notes.png">
+      <img class="window" src="demo.gif" width="960" height="652" alt="A sentence is highlighted, a phrase gets a comment, a note is added to the margin, and all three appear in the Notes list.">
+    </picture>
+  </div></div>
+  <div class="wrap">
+    <section class="row">
+      <div><h2>Select text and the tools come to you</h2>
+      <p>Choose a highlight color, underline, strike through, comment or copy, right beside the words you picked.</p></div>
+      <img class="shot" src="select.png" width="1190" height="500" loading="lazy" alt="Selected text with a small bar of highlight colors and tools above it">
+    </section>
+    <section class="row">
+      <div><h2>Write it down where you thought it</h2>
+      <p>Comment on a phrase or put a note anywhere on the page. The Notes list gathers them all, and one button copies the lot.</p></div>
+      <img class="shot" src="comment.png" width="1190" height="500" loading="lazy" alt="A comment being written on a highlighted phrase">
+    </section>
+    <section class="row">
+      <div><h2>Dark pages for late reading</h2>
+      <p>Turn the whole page dark, not just the window around it. Your PDF itself stays the same.</p></div>
+      <img src="dark.png" width="1920" height="1304" loading="lazy" alt="NanoPDF with dark pages and the contents list open">
+    </section>
+  </div>
+  <div class="stage"><section class="wrap facts" style="padding-block:0">
+    <div><h3>Saves only when you ask</h3><p>Your file changes when you press Save, and not before. Signed PDFs get a warning first.</p></div>
+    <div><h3>Notes live in the PDF</h3><p>Highlights and comments are standard PDF annotations, kept in the file instead of a separate library.</p></div>
+    <div><h3>Stays on your Mac</h3><p>There is no sign-in and no tracking. The app contains no network code at all.</p></div>
+  </section></div>
+  <section class="wrap end" style="border:0">
+    <h2>Also there when you need it</h2>
+    <p>Search, page thumbnails, two pages side by side, fillable forms and printing. Each file reopens where you left off.</p>
+    <a class="button" href="https://github.com/ch2ohch2oh/nanopdf">Get NanoPDF on GitHub</a>
+  </section>
+</main>
+</body>
+</html>
