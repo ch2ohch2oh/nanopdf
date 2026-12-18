@@ -217,7 +217,20 @@ final class Canvas: PDFView {
 
     /// PDFKit adds its own comment icon to files that already have comments, just after a page appears.
     /// Ours works for new and old comments alike, so hide theirs.
-    @objc private func visiblePagesChanged() {
+    @objc private func visiblePagesChanged() { hideSystemIcons() }
+
+    /// PDFKit doesn't repaint a page when only its comments change, so our marker would turn up late.
+    /// Switching the page box and back is the one thing found to make it paint again.
+    func redrawMarkers() {
+        let box = displayBox
+        keepingPlace {
+            displayBox = box == .mediaBox ? .cropBox : .mediaBox
+            displayBox = box
+        }
+        hideSystemIcons()
+    }
+
+    private func hideSystemIcons() {
         DispatchQueue.main.async { [weak self] in
             self?.documentView?.subviews.flatMap(\.subviews).forEach { if $0 is NSImageView { $0.isHidden = true } }
         }

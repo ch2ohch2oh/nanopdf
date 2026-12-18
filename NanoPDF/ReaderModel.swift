@@ -477,7 +477,7 @@ final class ReaderModel {
             }
         }
         undo?.setActionName(name)
-        touched(old + new)
+        touched(old + new, markersChanged: (old + new).contains { !$0.isSticky && !$0.comment.isEmpty })
     }
 
     private func saveComment(on mark: Mark) {
@@ -512,16 +512,17 @@ final class ReaderModel {
             }
         }
         undo?.setActionName("Comment")
-        touched([mark])
+        touched([mark], markersChanged: !mark.isSticky && old.isEmpty != text.isEmpty)
     }
 
-    private func touched(_ marks: [Mark]) {
+    private func touched(_ marks: [Mark], markersChanged: Bool = false) {
         for index in Set(marks.map { pdf.index(for: $0.page) }) {
             guard let page = pdf.page(at: index) else { continue }
             canvas.annotationsChanged(on: page)
             pageVersions[index, default: 0] += 1
             if notesLoaded { notesByPage[index] = notes(on: page, index: index) }
         }
+        if markersChanged { canvas.redrawMarkers() }
     }
 
     // MARK: Notes
