@@ -664,3 +664,23 @@ final class NanoPDFTests: XCTestCase {
         XCTAssertThrowsError(try PDFFileDocument().read(from: Data("not a pdf".utf8), ofType: "com.adobe.pdf"))
     }
 }
+
+final class PageLookaheadTests: XCTestCase {
+    func testNavigation() {
+        var plan = PageLookahead(depth: 2)
+        XCTAssertEqual(plan.targets(visible: 0...1, count: 8), [2, 3])
+        XCTAssertEqual(plan.targets(visible: 5...6, count: 8), [7])
+        XCTAssertEqual(plan.targets(visible: 6...7, count: 8), [])
+        XCTAssertEqual(plan.targets(visible: 4...6, count: 8), [3, 2])
+        XCTAssertEqual(plan.targets(visible: 4...5, count: 8), [3, 2])
+        XCTAssertEqual(plan.targets(visible: 0...0, count: 8), [])
+        XCTAssertEqual(plan.targets(visible: 1...2, count: 8), [3, 4])
+    }
+
+    func testDepth() {
+        var plan = PageLookahead(depth: 3)
+        XCTAssertEqual(plan.targets(visible: 10...11, count: 228), [12, 13, 14])
+        XCTAssertEqual(plan.targets(visible: 9...10, count: 228), [8, 7, 6])
+        XCTAssertEqual(plan.targets(visible: 1...1, count: 228), [0])
+    }
+}

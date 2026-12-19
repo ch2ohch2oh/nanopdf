@@ -13,7 +13,9 @@ final class Canvas: PDFView {
     private var isReady = false
     /// Where to open the file. Window layout can resize the view several times before it settles.
     private var opening: PDFDestination?
-    private var isOpening = false
+    private var isOpening = false {
+        didSet { if isReady, !isOpening, oldValue { prefetch() } }
+    }
     private var downPoint = CGPoint.zero
     private var awaitingMouseUp = false
     private var downOrigin: ReaderModel.Origin?
@@ -40,6 +42,7 @@ final class Canvas: PDFView {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
     func show(_ pdf: PDFDocument) {
+        prefetcher.reset()
         document = pdf
         limitZoom()
         if let scrollObserver { NotificationCenter.default.removeObserver(scrollObserver) }
@@ -53,7 +56,12 @@ final class Canvas: PDFView {
         clip.postsBoundsChangedNotifications = true
         scrollObserver = NotificationCenter.default.addObserver(
             forName: NSView.boundsDidChangeNotification, object: clip, queue: .main
-        ) { [weak self] _ in MainActor.assumeIsolated { self?.model?.scrolled() } }
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.model?.scrolled()
+                self?.prefetch()
+            }
+        }
         startIfReady()
     }
 
@@ -205,6 +213,8 @@ final class Canvas: PDFView {
     }
 
     @objc private func scaleChanged() {
+        // Opening sets the zoom once. Pinching sets it many times over.
+        if isReady, !isOpening { settleZoom() }
         // A pinch is the user's own zoom, so stop fitting.
         if !changingScale, isReady {
             fit = nil
@@ -217,7 +227,36 @@ final class Canvas: PDFView {
 
     /// PDFKit adds its own comment icon to files that already have comments, just after a page appears.
     /// Ours works for new and old comments alike, so hide theirs.
-    @objc private func visiblePagesChanged() { hideSystemIcons() }
+    @objc private func visiblePagesChanged() {
+        hideSystemIcons()
+        prefetch()
+    }
+
+    // MARK: Prefetching
+
+    private let prefetcher = Prefetcher()
+    /// Set while a pinch or fit is still changing the zoom, when decoding ahead would be wasted.
+    private var zoomSettling: Task<Void, Never>?
+
+    private func settleZoom() {
+        prefetcher.reset()
+        zoomSettling?.cancel()
+        zoomSettling = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(150))
+            guard !Task.isCancelled else { return }
+            self?.zoomSettling = nil
+            self?.prefetch()
+        }
+    }
+
+    /// Starts decoding the pages the reader is heading towards. Cheap to call on every scroll.
+    /// Waits while the file opens, as it only competes with PDFKit for the first page.
+    private func prefetch() {
+        guard isReady, !isOpening, zoomSettling == nil, let document, let window else { return }
+        let indices = visiblePages.map { document.index(for: $0) }.filter { $0 != NSNotFound }
+        guard let first = indices.min(), let last = indices.max() else { return }
+        prefetcher.update(document, visible: first...last, scale: scaleFactor * window.backingScaleFactor, box: displayBox)
+    }
 
     /// PDFKit doesn't repaint a page when only its comments change, so our marker would turn up late.
     /// Switching the page box and back is the one thing found to make it paint again.
