@@ -91,6 +91,20 @@ final class Canvas: PDFView {
         model?.zoomChanged()
     }
 
+    /// Zooms so that whatever is at this point in the view stays there.
+    func zoom(to scale: CGFloat, around point: CGPoint) {
+        guard let page = page(for: point, nearest: true), let scroller else { return zoom(to: scale) }
+        let spot = convert(point, to: page)
+        zoom(to: scale)
+        let clip = scroller.contentView
+        let now = clip.convert(convert(spot, from: page), from: self), wanted = clip.convert(point, from: self)
+        var bounds = clip.bounds
+        bounds.origin.x += now.x - wanted.x
+        bounds.origin.y += now.y - wanted.y
+        clip.scroll(to: clip.constrainBoundsRect(bounds).origin)
+        scroller.reflectScrolledClipView(clip)
+    }
+
     /// Sets the zoom a file was last read with, before it first appears.
     func restore(fit: Fit?, scale: CGFloat?) {
         self.fit = fit
@@ -199,9 +213,31 @@ final class Canvas: PDFView {
     /// Call before moving on the reader's behalf, so opening doesn't pull them back.
     func finishOpening() { isOpening = false }
 
-    override func scrollWheel(with event: NSEvent) {
+    private var scrollMonitor: Any?
+
+    /// PDFKit's inner scroll view keeps scroll events to itself, so catch them on their way in.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let scrollMonitor { NSEvent.removeMonitor(scrollMonitor) }
+        scrollMonitor = window == nil ? nil : NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+            MainActor.assumeIsolated { self?.zooms(with: event) == true } ? nil : event
+        }
+    }
+
+    /// Zooms if this is a scroll over the page with ⌘ held. Returns false if it should scroll as usual.
+    private func zooms(with event: NSEvent) -> Bool {
+        guard event.window === window, let content = window?.contentView,
+              let target = content.hitTest(content.superview?.convert(event.locationInWindow, from: nil) ?? .zero),
+              target.isDescendant(of: self) else { return false }
         finishOpening()
-        super.scrollWheel(with: event)
+        guard event.modifierFlags.contains(.command) else { return false }
+        // Don't keep zooming after the fingers have left the trackpad.
+        let delta = event.scrollingDeltaY
+        guard delta != 0, event.momentumPhase.isEmpty else { return true }
+        // A trackpad reports many small distances, a mouse wheel one notch at a time.
+        let change = event.hasPreciseScrollingDeltas ? delta * 0.005 : (delta > 0 ? 0.1 : -0.1)
+        zoom(to: scaleFactor * exp(change), around: convert(event.locationInWindow, from: nil))
+        return true
     }
 
     override func keyDown(with event: NSEvent) {

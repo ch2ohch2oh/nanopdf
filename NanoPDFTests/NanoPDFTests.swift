@@ -450,6 +450,62 @@ final class NanoPDFTests: XCTestCase {
         _ = document
     }
 
+    func testCommandScrollZoomsAroundThePointer() throws {
+        let document = PDFFileDocument()
+        try document.read(from: makePDF(pages: (1...9).map { ["Page \($0)"] }), ofType: "com.adobe.pdf")
+        document.makeWindowControllers()
+        defer { document.close() }
+        let model = try XCTUnwrap((document.windowControllers.first as? ReaderWindowController)?.model)
+        let canvas = model.canvas, window = try XCTUnwrap(canvas.window)
+        window.setContentSize(NSSize(width: 900, height: 700))
+        window.layoutIfNeeded()
+        func settle() { RunLoop.main.run(until: Date() + 0.2) }
+        settle()
+        model.go(toPage: 4)
+        canvas.zoom(to: 2)
+        settle()
+
+        let pointer = CGPoint(x: canvas.bounds.midX + 120, y: canvas.bounds.midY + 90)
+        let page = try XCTUnwrap(canvas.page(for: pointer, nearest: true))
+        let spot = canvas.convert(pointer, to: page)
+        for scale in [2.2, 3, 2.5] {
+            canvas.zoom(to: scale, around: pointer)
+            settle()
+            let now = canvas.convert(spot, from: page)
+            XCTAssertEqual(now.x, pointer.x, accuracy: 2, "at \(scale)")
+            XCTAssertEqual(now.y, pointer.y, accuracy: 2, "at \(scale)")
+        }
+
+        // Sent through the app, as real events are. Only a private call can say where in the window they happened.
+        typealias SetLocation = @convention(c) (CGEvent, CGPoint) -> Void
+        let symbol = try XCTUnwrap(dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGEventSetWindowLocation"))
+        let setLocation = unsafeBitCast(symbol, to: SetLocation.self)
+        func scroll(_ lines: Int32, _ flags: CGEventFlags, until done: () -> Bool) throws {
+            let event = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: lines, wheel2: 0, wheel3: 0))
+            event.flags = flags
+            event.setIntegerValueField(try XCTUnwrap(CGEventField(rawValue: 51)), value: Int64(window.windowNumber))
+            let place = canvas.convert(pointer, to: nil)
+            setLocation(event, CGPoint(x: place.x, y: window.frame.height - place.y))
+            let scroll = try XCTUnwrap(NSEvent(cgEvent: event))
+            XCTAssertTrue(scroll.window === window)
+            XCTAssertEqual(scroll.locationInWindow.x, place.x, accuracy: 2)
+            XCTAssertEqual(scroll.locationInWindow.y, place.y, accuracy: 2)
+            NSApp.sendEvent(scroll)
+            let deadline = Date() + 2
+            while !done() && Date() < deadline { RunLoop.main.run(until: Date() + 0.005) }
+        }
+        try scroll(1, .maskCommand) { model.zoom > 2.6 }
+        XCTAssertEqual(model.zoom, 2.5 * exp(0.1), accuracy: 0.01, "up zooms in by one step")
+        try scroll(-1, .maskCommand) { model.zoom < 2.6 }
+        XCTAssertEqual(model.zoom, 2.5, accuracy: 0.01, "down zooms back out")
+        // PDFKit only scrolls in a window that's showing.
+        window.orderFront(nil)
+        let before = canvas.scrollOrigin
+        try scroll(-5, []) { canvas.scrollOrigin != before }
+        XCTAssertNotEqual(canvas.scrollOrigin, before, "plain scrolling still scrolls")
+        XCTAssertEqual(model.zoom, 2.5, accuracy: 0.01, "and doesn't zoom")
+    }
+
     func testBubbleGrowsWithItsText() throws {
         let document = PDFFileDocument()
         try document.read(from: makePDF(pages: [["Some words to mark"]]), ofType: "com.adobe.pdf")

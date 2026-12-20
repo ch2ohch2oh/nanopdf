@@ -34,6 +34,7 @@ Highlights and notes are stored in the PDF itself as standard annotations. There
 | Highlight selected text | ⌃⌘H |
 | Comment on selected text | ⌃⌘M |
 | Add a note to the page | ⌃⌘N |
+| Zoom in or out | ⌘+ or ⌘−, or ⌘ and scroll |
 | Fit to width | ⌘9 |
 | Two pages | ⌘2 |
 | Dark pages | ⇧⌘N |
