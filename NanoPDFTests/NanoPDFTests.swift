@@ -637,6 +637,21 @@ final class NanoPDFTests: XCTestCase {
         XCTAssertTrue(model.matches.isEmpty)
     }
 
+    func testClosingARunningSearchStaysOnThePage() throws {
+        let (document, model) = try open(makePDF(pages: (0..<400).map { _ in Array(repeating: "banana", count: 25) }))
+        model.go(toPage: 390)
+        model.dismissBack()
+        model.openSearch()
+        model.query = "banana"
+        let deadline = Date() + 10
+        while model.matches.isEmpty && Date() < deadline { RunLoop.main.run(until: Date() + 0.002) }
+        XCTAssertTrue(document.pdf.isFinding, "still searching")
+        XCTAssertNil(model.matchIndex, "only earlier pages have matched so far")
+        model.closeSearch()
+        XCTAssertEqual(model.pageIndex, 390)
+        XCTAssertNil(model.origin)
+    }
+
     func testLockedPDFOpensWithTheRightPasswordAndStaysReadOnly() throws {
         let (_, model) = try open(makePDF(pages: [["Secret"]], password: "tide"))
         XCTAssertTrue(model.isLocked)

@@ -617,8 +617,9 @@ final class ReaderModel {
 
     private func stopSearch() {
         searchTask?.cancel()
-        if pdf.isFinding { pdf.cancelFindString() }
+        // Cancelling reports the end of the search at once. By then it mustn't count as running, or we'd jump to a match.
         searching = false
+        if pdf.isFinding { pdf.cancelFindString() }
         matches = []
         matchIndex = nil
         paintTask?.cancel()
@@ -661,7 +662,7 @@ final class ReaderModel {
     }
 
     private func searchEnded() {
-        guard searching, !pdf.isFinding || searchTask?.isCancelled == false else { return }
+        guard searching else { return }
         searching = false
         if matchIndex == nil, !matches.isEmpty { goToMatch(0) } else { paintMatches() }
     }
