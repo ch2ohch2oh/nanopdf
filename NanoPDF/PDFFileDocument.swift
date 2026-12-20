@@ -50,6 +50,7 @@ class PDFFileDocument: NSDocument {
 
     override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
         if item.action == #selector(NSDocument.save(_:)) { return isDocumentEdited }
+        if item.action == #selector(discardChanges(_:)) { return isDocumentEdited && fileURL != nil }
         return super.validateUserInterfaceItem(item)
     }
 
@@ -96,6 +97,30 @@ class PDFFileDocument: NSDocument {
                 self.reportCancelled(to: delegate, didSave, contextInfo)
             }
         }
+    }
+
+    @objc func discardChanges(_ sender: Any?) {
+        guard let window = windowForSheet, let url = fileURL, let type = fileType else { return }
+        let alert = NSAlert()
+        alert.messageText = "Discard your changes?"
+        alert.informativeText = "Highlights, notes and form entries you’ve added since you last saved will be lost. You can’t undo this."
+        let discard = alert.addButton(withTitle: "Discard My Changes")
+        discard.hasDestructiveAction = true
+        // Pressing Return shouldn't be enough to lose work.
+        discard.keyEquivalent = ""
+        alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: window) { answer in
+            guard answer == .alertFirstButtonReturn else { return }
+            do { try self.revert(toContentsOf: url, ofType: type) } catch { self.presentError(error) }
+        }
+    }
+
+    override func revert(toContentsOf url: URL, ofType typeName: String) throws {
+        // End any typing first. Otherwise it would count as a new change once the old ones are gone.
+        finishWriting()
+        try super.revert(toContentsOf: url, ofType: typeName)
+        undoManager?.removeAllActions()
+        model?.reload(pdf)
     }
 
     override func prepareSavePanel(_ savePanel: NSSavePanel) -> Bool {

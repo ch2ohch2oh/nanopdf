@@ -37,6 +37,7 @@ enum MainMenu {
             item("Close", #selector(NSWindow.performClose(_:)), "w"),
             item("Save", #selector(NSDocument.save(_:)), "s"),
             item("Save As…", #selector(NSDocument.saveAs(_:)), "s", [.command, .shift]),
+            item("Discard My Changes…", #selector(PDFFileDocument.discardChanges(_:))),
             .separator(),
             item("PDF Info", #selector(ReaderWindowController.showInfo(_:)), "i"),
             item("Print…", #selector(NSDocument.printDocument(_:)), "p"),

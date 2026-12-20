@@ -65,6 +65,23 @@ final class Canvas: PDFView {
         startIfReady()
     }
 
+    /// Swaps in another copy of the PDF, keeping the zoom and the place on the page.
+    func replace(with pdf: PDFDocument, page index: Int, point: CGPoint?) {
+        let fit = fit, scale = scaleFactor
+        show(pdf)
+        guard isReady else { return }
+        restore(fit: fit, scale: scale)
+        finishOpening()
+        applyFit()
+        layoutDocumentView()
+        updateSidewaysScrollBar()
+        if let page = pdf.page(at: index) {
+            if let point { go(to: PDFDestination(page: page, at: point)) } else { go(to: page) }
+        }
+        hideSystemIcons()
+        model?.zoomChanged()
+    }
+
     var scroller: NSScrollView? { documentView?.enclosingScrollView }
     var scrollOrigin: CGPoint { scroller?.contentView.bounds.origin ?? .zero }
 

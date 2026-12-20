@@ -807,6 +807,125 @@ final class NanoPDFTests: XCTestCase {
         XCTAssertFalse(info.isVisible)
     }
 
+    // MARK: Discarding changes
+
+    /// Opens a real file in a window, as the app does.
+    private func openFile(_ data: Data) throws -> (PDFFileDocument, ReaderModel, NSWindow) {
+        let url = FileManager.default.temporaryDirectory.appending(path: "nanopdf-\(UUID().uuidString).pdf")
+        try data.write(to: url)
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        let document = try PDFFileDocument(contentsOf: url, ofType: "com.adobe.pdf")
+        document.makeWindowControllers()
+        let controller = try XCTUnwrap(document.windowControllers.first as? ReaderWindowController)
+        let window = try XCTUnwrap(controller.window)
+        window.setContentSize(NSSize(width: 900, height: 700))
+        window.layoutIfNeeded()
+        return (document, controller.model, window)
+    }
+
+    private func wait(upTo seconds: Double = 5, until done: () -> Bool) {
+        let deadline = Date() + seconds
+        while !done() && Date() < deadline { RunLoop.main.run(until: Date() + 0.005) }
+    }
+
+    func testDiscardingChangesGoesBackToTheLastSaveInTheSamePlace() throws {
+        let source = try XCTUnwrap(PDFDocument(data: makePDF(pages: (1...9).map { ["Page \($0) has words"] })))
+        source.page(at: 5)!.addAnnotation(Mark.make(.highlight, over: source.page(at: 5)!.selection(for: NSRange(location: 0, length: 4))!, ink: Ink.all[1])[0].annotation)
+        let (document, model, window) = try openFile(XCTUnwrap(source.dataRepresentation()))
+        defer { document.close() }
+        let item = NSMenuItem(title: "", action: #selector(PDFFileDocument.discardChanges(_:)), keyEquivalent: "")
+        XCTAssertFalse(document.validateUserInterfaceItem(item), "nothing to discard")
+        model.loadNotes()
+        model.rotate()
+        model.go(toPage: 5)
+        model.canvas.zoom(to: 1.5)
+        // PDFKit nudges the page a moment after a zoom, which closes the bubble, so wait until it's still.
+        var origin = model.canvas.scrollOrigin, since = Date()
+        wait {
+            if model.canvas.scrollOrigin != origin { origin = model.canvas.scrollOrigin; since = Date() }
+            return Date().timeIntervalSince(since) > 0.25
+        }
+        XCTAssertEqual(model.pageIndex, 5)
+        let place = try XCTUnwrap(model.canvas.currentDestination).point, page = model.pageIndex
+
+        model.canvas.setCurrentSelection(document.pdf.page(at: 5)!.selection(for: NSRange(location: 7, length: 3)), animate: false)
+        model.choose(Ink.all[0])
+        model.addNote(at: CGPoint(x: 300, y: 400), on: document.pdf.page(at: 5)!)
+        model.draft = "Half a thought"
+        wait { document.isDocumentEdited }
+        XCTAssertTrue(document.validateUserInterfaceItem(item))
+
+        func answer(_ response: NSApplication.ModalResponse) throws {
+            document.discardChanges(nil)
+            wait { window.attachedSheet != nil }
+            window.endSheet(try XCTUnwrap(window.attachedSheet), returnCode: response)
+            wait { window.attachedSheet == nil }
+        }
+        try answer(.alertSecondButtonReturn)
+        XCTAssertEqual(model.draft, "Half a thought")
+        XCTAssertNotNil(model.bubble, "Cancel leaves everything alone")
+        XCTAssertEqual(marks(in: document.pdf).count, 3)
+
+        try answer(.alertFirstButtonReturn)
+        wait { !document.isDocumentEdited }
+        RunLoop.main.run(until: Date() + 0.1)
+        XCTAssertFalse(document.isDocumentEdited)
+        XCTAssertFalse(model.edited)
+        XCTAssertFalse(document.undoManager?.canUndo == true)
+        XCTAssertTrue(model.pdf === document.pdf)
+        XCTAssertTrue(model.canvas.document === document.pdf)
+        XCTAssertEqual(marks(in: document.pdf).count, 1, "the saved highlight stays")
+        XCTAssertEqual(model.notes.count, 1)
+        XCTAssertNil(model.bubble)
+        XCTAssertEqual(model.pageIndex, page)
+        XCTAssertEqual(model.zoom, 1.5, accuracy: 0.001)
+        let now = try XCTUnwrap(model.canvas.currentDestination).point
+        XCTAssertEqual(now.x, place.x, accuracy: 2)
+        XCTAssertEqual(now.y, place.y, accuracy: 2)
+        XCTAssertEqual(document.pdf.page(at: 0)!.rotation, 90, "still turned")
+
+        model.openSearch()
+        model.query = "words"
+        wait { model.matches.count == 9 && !model.searching }
+        XCTAssertEqual(model.matches.count, 9, "search uses the new copy")
+        model.closeSearch()
+        model.addNote(at: CGPoint(x: 300, y: 400), on: document.pdf.page(at: 5)!)
+        model.draft = "Another"
+        model.closeBubble()
+        let saved = try XCTUnwrap(PDFDocument(data: document.data(ofType: "com.adobe.pdf")))
+        XCTAssertEqual(marks(in: saved).count, 2)
+        XCTAssertEqual(saved.page(at: 0)!.rotation, 0)
+    }
+
+    func testDiscardingFormEntriesKeepsAProtectedPDFOpen() throws {
+        let (document, model, _) = try openFile(makeForm(password: "pw"))
+        defer { document.close() }
+        XCTAssertTrue(model.unlock(with: "pw"))
+        wait { model.canvas.window != nil }
+        XCTAssertNotNil(model.canvas.window)
+        func field() -> PDFAnnotation? { document.pdf.page(at: 0)?.annotations.first { $0.type == "Widget" } }
+        let before = field()?.widgetStringValue
+        field()?.widgetStringValue = "Ada Lovelace"
+        model.typingInForm = true
+        XCTAssertTrue(document.isDocumentEdited)
+        try document.revert(toContentsOf: XCTUnwrap(document.fileURL), ofType: "com.adobe.pdf")
+        XCTAssertFalse(model.isLocked, "doesn't ask for the password again")
+        XCTAssertFalse(document.pdf.isLocked)
+        XCTAssertEqual(field()?.widgetStringValue, before)
+        XCTAssertFalse(document.isDocumentEdited)
+    }
+
+    func testDiscardingWhenTheFileIsGoneKeepsTheChanges() throws {
+        let (document, model, _) = try openFile(makePDF(pages: [["Words"]]))
+        defer { document.close() }
+        let url = try XCTUnwrap(document.fileURL)
+        model.addNote(at: CGPoint(x: 300, y: 400), on: document.pdf.page(at: 0)!)
+        model.draft = "Keep me"
+        try FileManager.default.removeItem(at: url)
+        XCTAssertThrowsError(try document.revert(toContentsOf: url, ofType: "com.adobe.pdf"))
+        XCTAssertEqual(marks(in: document.pdf).map(\.comment), ["Keep me"])
+    }
+
     func testDamagedFileIsRejected() {
         XCTAssertThrowsError(try PDFFileDocument().read(from: Data("not a pdf".utf8), ofType: "com.adobe.pdf"))
     }

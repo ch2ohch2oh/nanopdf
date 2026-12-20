@@ -27,7 +27,9 @@ final class ReaderModel {
     }
 
     @ObservationIgnored weak var document: PDFFileDocument?
-    @ObservationIgnored let pdf: PDFDocument
+    @ObservationIgnored private(set) var pdf: PDFDocument
+    /// Needed again if the file is read from disk a second time.
+    @ObservationIgnored private var password: String?
     @ObservationIgnored let canvas = Canvas(frame: .zero)
 
     private(set) var chapters: [Chapter] = []
@@ -105,9 +107,40 @@ final class ReaderModel {
 
     func unlock(with password: String) -> Bool {
         guard pdf.unlock(withPassword: password), !pdf.isLocked else { return false }
+        self.password = password
         isLocked = false
         load()
         return true
+    }
+
+    /// Shows a fresh copy of the file in the same place. Anything not saved is gone, including what's being written.
+    func reload(_ fresh: PDFDocument) {
+        bubble = nil
+        pendingNote = nil
+        typingInForm = false
+        closeSearch()
+        dismissBack()
+        toast = nil
+        picked = nil
+        let page = pageIndex, point = canvas.currentDestination?.point
+
+        pdf = fresh
+        if pdf.isLocked, let password { pdf.unlock(withPassword: password) }
+        isLocked = pdf.isLocked
+        notesByPage = [:]
+        guard !isLocked else { return }
+        pageCount = pdf.pageCount
+        chapters = Chapter.list(from: pdf)
+        for index in 0..<pageCount {
+            pdf.page(at: index)?.rotation += rotation
+            pageVersions[index, default: 0] += 1
+        }
+        canvas.replace(with: pdf, page: min(page, pageCount - 1), point: point)
+        if notesLoaded {
+            notesLoaded = false
+            loadNotes()
+        }
+        document?.refreshEdited()
     }
 
     // MARK: Place in the document
@@ -623,12 +656,12 @@ final class ReaderModel {
 
     private func observeSearch() {
         let center = NotificationCenter.default
-        observers.append(center.addObserver(forName: .PDFDocumentDidFindMatch, object: pdf, queue: nil) { [weak self] note in
+        observers.append(center.addObserver(forName: .PDFDocumentDidFindMatch, object: nil, queue: nil) { [weak self] note in
             guard let match = note.userInfo?[PDFDocumentFoundSelectionKey] as? PDFSelection else { return }
-            MainActor.assumeIsolated { self?.found(match) }
+            MainActor.assumeIsolated { if let self, note.object as? PDFDocument === self.pdf { self.found(match) } }
         })
-        observers.append(center.addObserver(forName: .PDFDocumentDidEndFind, object: pdf, queue: nil) { [weak self] _ in
-            MainActor.assumeIsolated { self?.searchEnded() }
+        observers.append(center.addObserver(forName: .PDFDocumentDidEndFind, object: nil, queue: nil) { [weak self] note in
+            MainActor.assumeIsolated { if let self, note.object as? PDFDocument === self.pdf { self.searchEnded() } }
         })
     }
 
