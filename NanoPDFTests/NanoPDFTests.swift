@@ -788,10 +788,12 @@ final class NanoPDFTests: XCTestCase {
     func testInfoWindowClosesWithItsPDF() throws {
         let document = PDFFileDocument()
         try document.read(from: makePDF(pages: [["One"]]), ofType: "com.adobe.pdf")
+        document.fileURL = URL(fileURLWithPath: "/tmp/nanopdf-info.pdf")
         document.makeWindowControllers()
         let controller = try XCTUnwrap(document.windowControllers.first as? ReaderWindowController)
         controller.showInfo(nil)
         let info = try XCTUnwrap(controller.infoWindow)
+        if NSApp.isFullKeyboardAccessEnabled { XCTAssertTrue(info.firstResponder === info, "no button starts out focused") }
         XCTAssertTrue(info.isVisible)
         XCTAssertEqual(info.frame.width, 320, "sized before it shows")
         let place = NSPoint(x: info.frame.minX, y: info.frame.maxY)

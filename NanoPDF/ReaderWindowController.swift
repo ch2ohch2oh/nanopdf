@@ -84,6 +84,8 @@ final class ReaderWindowController: NSWindowController, NSToolbarDelegate, NSMen
             info.setFrameTopLeftPoint(NSPoint(x: frame.midX - info.frame.width / 2, y: frame.maxY - 120))
         }
         info.makeKeyAndOrderFront(nil)
+        // With keyboard navigation on, the Finder button would look selected. Tab still reaches it.
+        info.makeFirstResponder(nil)
         infoWindow = info
     }
     @objc func showSearch(_ sender: Any?) { model.openSearch() }
