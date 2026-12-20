@@ -41,3 +41,11 @@ Highlights and notes are stored in the PDF itself as standard annotations. There
 ## Build it
 
 You need macOS 15 or later and Xcode. Open `NanoPDF.xcodeproj` and press Run. The app uses only Apple's own frameworks, so there is nothing else to install.
+
+## Release it
+
+1. In the Xcode project, raise `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in both the Debug and Release settings.
+2. Commit and push to `main`.
+3. Push a matching tag, such as `git tag v1.0.2 && git push origin v1.0.2`.
+
+GitHub Actions then runs the tests, builds the app and publishes the release. It stops if the tag doesn't match the app version.
