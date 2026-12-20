@@ -756,6 +756,35 @@ final class NanoPDFTests: XCTestCase {
         XCTAssertEqual(recent(), ["c.pdf"], "reading a file again brings it back")
     }
 
+    func testInfoListsOnlyWhatThePDFSays() throws {
+        let (document, model) = try open(makePDF(pages: [["One"], ["Two"]]))
+        document.pdf.documentAttributes = [:]
+        XCTAssertEqual(PDFInfo(model).title, model.fileName)
+        XCTAssertEqual(PDFInfo(model).lines.map { $0.prefix { $0 != ":" } }, ["Pages"])
+
+        let made = Date(timeIntervalSince1970: 1_500_000_000)
+        document.pdf.documentAttributes = [
+            PDFDocumentAttribute.titleAttribute: " A\n title ", PDFDocumentAttribute.authorAttribute: "Ada",
+            PDFDocumentAttribute.subjectAttribute: String(repeating: "x", count: 500), PDFDocumentAttribute.creationDateAttribute: made,
+        ]
+        let url = FileManager.default.temporaryDirectory.appending(path: "nanopdf-\(UUID().uuidString).pdf")
+        try Data(count: 2000).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        document.fileURL = url
+        let info = PDFInfo(model)
+        XCTAssertEqual(info.title, "A title")
+        XCTAssertEqual(info.lines.map { $0.prefix { $0 != ":" } }, ["Author", "Subject", "Pages", "Size", "Created", "Location"])
+        XCTAssertEqual(info.lines[1].count, "Subject: ".count + 121, "long text is cut short")
+        XCTAssertTrue(info.lines[2].hasPrefix("Pages: 2, "))
+        XCTAssertEqual(info.lines[4], "Created: " + made.formatted(date: .long, time: .omitted))
+        model.rotate()
+        XCTAssertEqual(PDFInfo(model).lines[2], info.lines[2], "turning the view doesn't change the page size")
+
+        let (_, locked) = try open(makePDF(pages: [["Secret"]], password: "pw"))
+        XCTAssertTrue(locked.unlock(with: "pw"))
+        XCTAssertTrue(PDFInfo(locked).lines.contains { $0.hasPrefix("Protection: Can’t be annotated") })
+    }
+
     func testDamagedFileIsRejected() {
         XCTAssertThrowsError(try PDFFileDocument().read(from: Data("not a pdf".utf8), ofType: "com.adobe.pdf"))
     }

@@ -31,6 +31,7 @@ Highlights and notes are stored in the PDF itself as standard annotations. There
 |---|---|
 | Search | ⌘F |
 | Show contents | ⌥⌘S |
+| PDF info | ⌘I |
 | Highlight selected text | ⌃⌘H |
 | Comment on selected text | ⌃⌘M |
 | Add a note to the page | ⌃⌘N |

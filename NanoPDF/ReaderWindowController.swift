@@ -71,6 +71,9 @@ final class ReaderWindowController: NSWindowController, NSToolbarDelegate, NSMen
 
     // MARK: Menu commands
 
+    @objc func showInfo(_ sender: Any?) {
+        if let window, window.attachedSheet == nil { PDFInfo(model).show(in: window) }
+    }
     @objc func showSearch(_ sender: Any?) { model.openSearch() }
     @objc func findNext(_ sender: Any?) { model.step(1) }
     @objc func findPrevious(_ sender: Any?) { model.step(-1) }
