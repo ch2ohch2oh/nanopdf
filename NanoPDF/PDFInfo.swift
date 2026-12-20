@@ -87,4 +87,13 @@ struct PDFInfoView: View {
         .padding(16)
         .frame(width: 320, alignment: .leading)
     }
+
+    /// A panel, so that menu commands still go to the PDF while it's in front.
+    static func makeWindow() -> NSWindow {
+        let panel = NSPanel(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: true)
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.collectionBehavior = .fullScreenAuxiliary
+        return panel
+    }
 }

@@ -139,6 +139,7 @@ class PDFFileDocument: NSDocument {
 
     override func close() {
         model?.saveReadingPosition()
+        windowControllers.forEach { ($0 as? ReaderWindowController)?.infoWindow?.close() }
         super.close()
         (NSApp.delegate as? AppDelegate)?.documentClosed()
     }

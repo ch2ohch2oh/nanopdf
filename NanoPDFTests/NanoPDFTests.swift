@@ -785,6 +785,26 @@ final class NanoPDFTests: XCTestCase {
         XCTAssertTrue(PDFInfo(locked).rows.contains { $0.name == "Protection" && $0.value.hasPrefix("Can’t be annotated") })
     }
 
+    func testInfoWindowClosesWithItsPDF() throws {
+        let document = PDFFileDocument()
+        try document.read(from: makePDF(pages: [["One"]]), ofType: "com.adobe.pdf")
+        document.makeWindowControllers()
+        let controller = try XCTUnwrap(document.windowControllers.first as? ReaderWindowController)
+        controller.showInfo(nil)
+        let info = try XCTUnwrap(controller.infoWindow)
+        XCTAssertTrue(info.isVisible)
+        XCTAssertEqual(info.frame.width, 320, "sized before it shows")
+        let place = NSPoint(x: info.frame.minX, y: info.frame.maxY)
+        XCTAssertFalse(info.canBecomeMain, "menu commands still go to the PDF")
+        info.cancelOperation(nil)
+        XCTAssertFalse(info.isVisible, "Esc closes it")
+        controller.showInfo(nil)
+        XCTAssertTrue(info.isVisible, "the same window comes back")
+        XCTAssertEqual(NSPoint(x: info.frame.minX, y: info.frame.maxY), place, "where it was")
+        document.close()
+        XCTAssertFalse(info.isVisible)
+    }
+
     func testDamagedFileIsRejected() {
         XCTAssertThrowsError(try PDFFileDocument().read(from: Data("not a pdf".utf8), ofType: "com.adobe.pdf"))
     }

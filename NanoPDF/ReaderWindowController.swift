@@ -4,7 +4,7 @@ import SwiftUI
 @MainActor
 final class ReaderWindowController: NSWindowController, NSToolbarDelegate, NSMenuItemValidation {
     let model: ReaderModel
-    private(set) weak var infoPopover: NSPopover?
+    private(set) var infoWindow: NSWindow?
 
     init(model: ReaderModel) {
         self.model = model
@@ -73,13 +73,18 @@ final class ReaderWindowController: NSWindowController, NSToolbarDelegate, NSMen
     // MARK: Menu commands
 
     @objc func showInfo(_ sender: Any?) {
-        if let infoPopover, infoPopover.isShown { return infoPopover.close() }
-        guard let button = window?.toolbar?.items.first(where: { $0.itemIdentifier == .leading }) else { return }
-        let popover = NSPopover()
-        popover.behavior = .transient
-        popover.contentViewController = NSHostingController(rootView: PDFInfoView(info: PDFInfo(model)))
-        popover.show(relativeTo: button)
-        infoPopover = popover
+        if let infoWindow, infoWindow.isKeyWindow { return infoWindow.close() }
+        let isNew = infoWindow == nil
+        let info = infoWindow ?? PDFInfoView.makeWindow()
+        info.title = "\(model.fileName) Info"
+        let content = NSHostingView(rootView: PDFInfoView(info: PDFInfo(model)))
+        info.contentView = content
+        info.setContentSize(content.fittingSize)
+        if isNew, let frame = window?.frame {
+            info.setFrameTopLeftPoint(NSPoint(x: frame.midX - info.frame.width / 2, y: frame.maxY - 120))
+        }
+        info.makeKeyAndOrderFront(nil)
+        infoWindow = info
     }
     @objc func showSearch(_ sender: Any?) { model.openSearch() }
     @objc func findNext(_ sender: Any?) { model.step(1) }
