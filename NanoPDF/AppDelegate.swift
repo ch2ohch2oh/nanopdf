@@ -30,6 +30,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return .terminateNow
     }
 
+    /// Opens the download page in the browser. The app itself never goes online.
+    @objc func checkForUpdates(_ sender: Any?) {
+        NSWorkspace.shared.open(URL(string: "https://github.com/ch2ohch2oh/nanopdf/releases/latest")!)
+    }
+
     func documentOpened() { start.close() }
 
     func documentClosed() {
