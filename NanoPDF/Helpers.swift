@@ -13,7 +13,8 @@ extension Task where Success == Void, Failure == Never {
 
 extension NSText {
     /// Selects everything in the field that just got the keyboard, so typing replaces it.
+    /// The field may not have it yet. Then the page still does, and must be left alone; AppKit selects the field's text itself.
     @MainActor static func selectAllInFocusedField() {
-        DispatchQueue.main.async { NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil) }
+        DispatchQueue.main.async { (NSApp.keyWindow?.firstResponder as? NSText)?.selectAll(nil) }
     }
 }
