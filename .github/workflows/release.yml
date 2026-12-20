@@ -1,0 +1,72 @@
+name: Release
+
+# To release: raise MARKETING_VERSION and CURRENT_PROJECT_VERSION in the Xcode
+# project, commit, then push a matching tag, such as v1.0.2.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check that the tag matches the app version
+        run: |
+          version=$(xcodebuild -project NanoPDF.xcodeproj -target NanoPDF -configuration Release -showBuildSettings \
+            | awk '$1 == "MARKETING_VERSION" { print $3 }')
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::Tag $TAG does not match app version $version"
+            exit 1
+          fi
+
+      - name: Test
+        run: |
+          xcodebuild test -project NanoPDF.xcodeproj -scheme NanoPDF \
+            -destination "platform=macOS,arch=$(uname -m)" -derivedDataPath build/test
+
+      - name: Build
+        run: |
+          xcodebuild build -project NanoPDF.xcodeproj -scheme NanoPDF -configuration Release \
+            -destination "generic/platform=macOS" -derivedDataPath build/release \
+            ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO
+
+      - name: Package
+        run: |
+          app=build/release/Build/Products/Release/NanoPDF.app
+          codesign --verify --deep --strict "$app"
+          archs=$(lipo -archs "$app/Contents/MacOS/NanoPDF")
+          for arch in arm64 x86_64; do
+            case " $archs " in
+              *" $arch "*) ;;
+              *) echo "::error::The app is missing $arch (found: $archs)"; exit 1 ;;
+            esac
+          done
+          # The website and README link to this exact file name.
+          ditto -c -k --keepParent "$app" build/NanoPDF.zip
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > build/notes.md <<'NOTES'
+          **Requires macOS 15 or later.** One download for Apple silicon and Intel Macs.
+
+          ### Install
+
+          1. Download `NanoPDF.zip` below, unzip it and drag NanoPDF to Applications, replacing the old version.
+          2. Open NanoPDF. macOS will say it can't verify the app, because it isn't notarized by Apple. Close the message.
+          3. Go to **System Settings > Privacy & Security**, scroll down and click **Open Anyway**.
+
+          You need to do this once for each version.
+          NOTES
+          gh release create "$TAG" build/NanoPDF.zip --verify-tag \
+            --title "NanoPDF ${TAG#v}" --notes-file build/notes.md --generate-notes
