@@ -760,7 +760,7 @@ final class NanoPDFTests: XCTestCase {
         let (document, model) = try open(makePDF(pages: [["One"], ["Two"]]))
         document.pdf.documentAttributes = [:]
         XCTAssertEqual(PDFInfo(model).title, model.fileName)
-        XCTAssertEqual(PDFInfo(model).lines.map { $0.prefix { $0 != ":" } }, ["Pages"])
+        XCTAssertEqual(PDFInfo(model).rows.map(\.name), ["Pages"])
 
         let made = Date(timeIntervalSince1970: 1_500_000_000)
         document.pdf.documentAttributes = [
@@ -773,16 +773,16 @@ final class NanoPDFTests: XCTestCase {
         document.fileURL = url
         let info = PDFInfo(model)
         XCTAssertEqual(info.title, "A title")
-        XCTAssertEqual(info.lines.map { $0.prefix { $0 != ":" } }, ["Author", "Subject", "Pages", "Size", "Created", "Location"])
-        XCTAssertEqual(info.lines[1].count, "Subject: ".count + 121, "long text is cut short")
-        XCTAssertTrue(info.lines[2].hasPrefix("Pages: 2, "))
-        XCTAssertEqual(info.lines[4], "Created: " + made.formatted(date: .long, time: .omitted))
+        XCTAssertEqual(info.rows.map(\.name), ["Author", "Subject", "Pages", "Size", "Created"])
+        XCTAssertEqual(info.rows[1].value.count, 121, "long text is cut short")
+        XCTAssertTrue(info.rows[2].value.hasPrefix("2, "))
+        XCTAssertEqual(info.rows[4].value, made.formatted(date: .long, time: .omitted))
         model.rotate()
-        XCTAssertEqual(PDFInfo(model).lines[2], info.lines[2], "turning the view doesn't change the page size")
+        XCTAssertEqual(PDFInfo(model).rows[2].value, info.rows[2].value, "turning the view doesn't change the page size")
 
         let (_, locked) = try open(makePDF(pages: [["Secret"]], password: "pw"))
         XCTAssertTrue(locked.unlock(with: "pw"))
-        XCTAssertTrue(PDFInfo(locked).lines.contains { $0.hasPrefix("Protection: Can’t be annotated") })
+        XCTAssertTrue(PDFInfo(locked).rows.contains { $0.name == "Protection" && $0.value.hasPrefix("Can’t be annotated") })
     }
 
     func testDamagedFileIsRejected() {

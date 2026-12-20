@@ -1,11 +1,11 @@
-import AppKit
 import PDFKit
+import SwiftUI
 
 /// What the PDF says about itself, for the popup. Anything it doesn't say is left out.
 @MainActor
 struct PDFInfo {
     let title: String
-    let lines: [String]
+    let rows: [(name: String, value: String)]
     let url: URL?
 
     init(_ model: ReaderModel) {
@@ -38,9 +38,8 @@ struct PDFInfo {
             ("Modified", date(.modificationDateAttribute)),
             ("Made with", text(.creatorAttribute)),
             ("Protection", limits.isEmpty ? nil : limits.prefix(1).uppercased() + limits.dropFirst()),
-            ("Location", url.map { ($0.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath }),
         ]
-        lines = found.compactMap { name, value in value.map { "\(name): \($0)" } }
+        rows = found.compactMap { name, value in value.map { (name, $0) } }
     }
 
     /// The size of the first page, such as "8.5 × 11 in".
@@ -54,19 +53,38 @@ struct PDFInfo {
         }
         return "\(sides[0]) × \(sides[1]) \(metric ? "mm" : "in")"
     }
+}
 
-    func show(in window: NSWindow) {
-        let alert = NSAlert()
-        alert.messageText = title
-        // Alerts center their own text on some versions of macOS, which makes a list hard to read.
-        let list = NSTextField(wrappingLabelWithString: lines.joined(separator: "\n"))
-        list.frame.size = list.sizeThatFits(NSSize(width: 280, height: CGFloat.greatestFiniteMagnitude))
-        list.frame.size.width = 280
-        alert.accessoryView = list
-        alert.addButton(withTitle: "OK")
-        if url != nil { alert.addButton(withTitle: "Show in Finder") }
-        alert.beginSheetModal(for: window) { answer in
-            if answer == .alertSecondButtonReturn, let url { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+struct PDFInfoView: View {
+    let info: PDFInfo
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(info.title).font(.headline).lineLimit(3).textSelection(.enabled)
+            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 6) {
+                ForEach(info.rows, id: \.name) { row in
+                    GridRow {
+                        Text(row.name).foregroundStyle(.secondary).gridColumnAlignment(.trailing)
+                        Text(row.value).textSelection(.enabled)
+                    }
+                }
+                if let url = info.url {
+                    GridRow {
+                        Text("Location").foregroundStyle(.secondary)
+                        HStack(spacing: 5) {
+                            let folder = (url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath
+                            Text(folder).lineLimit(1).truncationMode(.middle).help(folder)
+                            Button("Show in Finder", systemImage: "arrow.right.circle.fill") {
+                                NSWorkspace.shared.activateFileViewerSelecting([url])
+                            }
+                            .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary).help("Show in Finder")
+                        }
+                    }
+                }
+            }
         }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(16)
+        .frame(width: 320, alignment: .leading)
     }
 }
