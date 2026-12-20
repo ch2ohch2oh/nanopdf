@@ -839,7 +839,7 @@ final class NanoPDFTests: XCTestCase {
         model.rotate()
         model.go(toPage: 5)
         model.canvas.zoom(to: 1.5)
-        // PDFKit nudges the page a moment after a zoom, which closes the bubble, so wait until it's still.
+        // PDFKit nudges the page a moment after a zoom, so wait until it's still.
         var origin = model.canvas.scrollOrigin, since = Date()
         wait {
             if model.canvas.scrollOrigin != origin { origin = model.canvas.scrollOrigin; since = Date() }
@@ -848,11 +848,19 @@ final class NanoPDFTests: XCTestCase {
         XCTAssertEqual(model.pageIndex, 5)
         let place = try XCTUnwrap(model.canvas.currentDestination).point, page = model.pageIndex
 
-        model.canvas.setCurrentSelection(document.pdf.page(at: 5)!.selection(for: NSRange(location: 7, length: 3)), animate: false)
-        model.choose(Ink.all[0])
-        model.addNote(at: CGPoint(x: 300, y: 400), on: document.pdf.page(at: 5)!)
-        model.draft = "Half a thought"
-        wait { document.isDocumentEdited }
+        // Each as its own undo step, as clicks would be.
+        let (undo, step) = try steps(document)
+        step {
+            model.canvas.setCurrentSelection(document.pdf.page(at: 5)!.selection(for: NSRange(location: 7, length: 3)), animate: false)
+            model.choose(Ink.all[0])
+        }
+        step {
+            model.addNote(at: CGPoint(x: 300, y: 400), on: document.pdf.page(at: 5)!)
+            model.draft = "Half a thought"
+            model.closeBubble()
+        }
+        undo.groupsByEvent = true
+        XCTAssertTrue(document.isDocumentEdited)
         XCTAssertTrue(document.validateUserInterfaceItem(item))
 
         func answer(_ response: NSApplication.ModalResponse) throws {
@@ -862,10 +870,12 @@ final class NanoPDFTests: XCTestCase {
             wait { window.attachedSheet == nil }
         }
         try answer(.alertSecondButtonReturn)
-        XCTAssertEqual(model.draft, "Half a thought")
-        XCTAssertNotNil(model.bubble, "Cancel leaves everything alone")
-        XCTAssertEqual(marks(in: document.pdf).count, 3)
+        XCTAssertEqual(marks(in: document.pdf).count, 3, "Cancel leaves everything alone")
+        XCTAssertTrue(marks(in: document.pdf).contains { $0.comment == "Half a thought" })
+        XCTAssertTrue(document.isDocumentEdited)
 
+        model.addNote(at: CGPoint(x: 200, y: 300), on: document.pdf.page(at: 5)!)
+        model.draft = "Still being written"
         try answer(.alertFirstButtonReturn)
         wait { !document.isDocumentEdited }
         RunLoop.main.run(until: Date() + 0.1)
