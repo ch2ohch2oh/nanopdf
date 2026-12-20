@@ -729,6 +729,33 @@ final class NanoPDFTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(ReadingStore.Place.self, from: old).page, 3, "older saves still load")
     }
 
+    func testRecentFilesAreNewestFirstAndCanBeCleared() throws {
+        XCTAssertTrue(NSDocumentController.shared is DocumentController, "Clear Menu reaches our own list")
+        let suite = "nanopdf-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let folder = FileManager.default.temporaryDirectory.appending(path: suite)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: folder)
+        }
+        let store = ReadingStore(defaults: defaults)
+        func read(_ name: String, at date: Date) { store.save(.init(page: 2, pageCount: 9, date: date), for: folder.appending(path: name)) }
+        func recent(_ count: Int = 6) -> [String] { store.recent(count).map(\.url.lastPathComponent) }
+        for name in ["a.pdf", "b.pdf", "c.pdf"] { try Data().write(to: folder.appending(path: name)) }
+        read("b.pdf", at: Date() - 10)
+        read("gone.pdf", at: Date() - 20)
+        read("a.pdf", at: Date() - 30)
+        read("c.pdf", at: Date() - 40)
+        XCTAssertEqual(recent(), ["b.pdf", "a.pdf", "c.pdf"], "files that are gone are left out")
+        XCTAssertEqual(recent(2), ["b.pdf", "a.pdf"])
+        store.clearRecent()
+        XCTAssertEqual(recent(), [])
+        XCTAssertEqual(store.place(for: folder.appending(path: "a.pdf"))?.page, 2, "the place is still remembered")
+        read("c.pdf", at: Date() + 1)
+        XCTAssertEqual(recent(), ["c.pdf"], "reading a file again brings it back")
+    }
+
     func testDamagedFileIsRejected() {
         XCTAssertThrowsError(try PDFFileDocument().read(from: Data("not a pdf".utf8), ofType: "com.adobe.pdf"))
     }

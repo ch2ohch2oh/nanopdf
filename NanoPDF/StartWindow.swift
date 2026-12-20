@@ -34,21 +34,15 @@ final class StartWindowController: NSWindowController {
 final class Shelf {
     struct Book: Identifiable {
         let url: URL
-        let place: ReadingStore.Place?
+        let place: ReadingStore.Place
         var id: URL { url }
-        var status: String {
-            guard let place else { return "Not started" }
-            return "Page \(place.page + 1) of \(place.pageCount)"
-        }
+        var status: String { "Page \(place.page + 1) of \(place.pageCount)" }
     }
 
     private(set) var books: [Book] = []
 
     func reload() {
-        books = NSDocumentController.shared.recentDocumentURLs
-            .filter { FileManager.default.fileExists(atPath: $0.path) }
-            .prefix(6)
-            .map { Book(url: $0, place: ReadingStore.shared.place(for: $0)) }
+        books = ReadingStore.shared.recent(6).map { Book(url: $0.url, place: $0.place) }
     }
 }
 

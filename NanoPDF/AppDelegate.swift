@@ -44,6 +44,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
+/// Makes Clear Menu, under Open Recent, empty the start window as well.
+final class DocumentController: NSDocumentController {
+    override func clearRecentDocuments(_ sender: Any?) {
+        super.clearRecentDocuments(sender)
+        ReadingStore.shared.clearRecent()
+    }
+}
+
 @MainActor
 enum Opener {
     static func open(_ url: URL) {
