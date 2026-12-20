@@ -98,7 +98,7 @@ private struct ZoomField: View {
             .onChange(of: model.zoomText, initial: true) { if !focused { text = model.zoomText } }
             .onChange(of: focused) {
                 if focused {
-                    DispatchQueue.main.async { NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil) }
+                    NSText.selectAllInFocusedField()
                 } else {
                     text = model.zoomText
                 }
@@ -137,7 +137,7 @@ private struct PageField: View {
         .onChange(of: model.pageIndex, initial: true) { if !focused { text = String(model.pageIndex + 1) } }
         .onChange(of: focused) {
             if focused {
-                DispatchQueue.main.async { NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil) }
+                NSText.selectAllInFocusedField()
             } else {
                 text = String(model.pageIndex + 1)
             }

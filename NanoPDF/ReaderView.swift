@@ -161,7 +161,7 @@ struct SelectionBubble: View {
             }
             .padding(.horizontal, -5)
             .background {
-                Button("Done") { model.bubble = nil }.keyboardShortcut(.return, modifiers: .command).opacity(0).accessibilityHidden(true)
+                Button("Done") { model.closeBubble() }.keyboardShortcut(.return, modifiers: .command).opacity(0).accessibilityHidden(true)
             }
             .onAppear { if model.draft.isEmpty { writing = true } }
     }
@@ -246,7 +246,7 @@ struct SearchBox: View {
         .modifier(Floating())
         .onChange(of: model.searchFocus, initial: true) {
             focused = true
-            DispatchQueue.main.async { NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil) }
+            NSText.selectAllInFocusedField()
         }
     }
 

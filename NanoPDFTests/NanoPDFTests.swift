@@ -78,12 +78,12 @@ final class NanoPDFTests: XCTestCase {
         func current() throws -> Mark { try XCTUnwrap(Mark.at(CGPoint(x: box.midX, y: box.midY), on: page)) }
         XCTAssertNil(Mark.at(CGPoint(x: 400, y: 200), on: page))
 
-        step { model.bubble = .init(frame: .zero, mark: try? current()); model.choose(Ink.all[2]) }
+        step { model.clicked(try! current()); model.choose(Ink.all[2]) }
         XCTAssertEqual(Ink.matching(try current().annotation.color)?.name, "Blue")
-        step { model.bubble = .init(frame: .zero, mark: try? current()); model.apply(.strikethrough) }
+        step { model.clicked(try! current()); model.apply(.strikethrough) }
         XCTAssertEqual(try current().kind, .strikethrough)
         XCTAssertEqual(Ink.matching(try current().annotation.color)?.name, "Blue", "changing style keeps the color")
-        step { model.bubble = .init(frame: .zero, mark: try? current()); model.removeBubbleMark() }
+        step { model.clicked(try! current()); model.removeBubbleMark() }
         XCTAssertTrue(marks(in: document.pdf).isEmpty)
         undo.undo()
         XCTAssertEqual(try current().kind, .strikethrough)
@@ -107,7 +107,7 @@ final class NanoPDFTests: XCTestCase {
         select("Strike me"); model.apply(.strikethrough)
         select("Comment on me"); model.startComment()
         model.draft = "  Très utile, 重要  "
-        model.bubble = nil
+        model.closeBubble()
         XCTAssertTrue(document.isDocumentEdited || document.undoManager?.canUndo == true)
 
         let data = try document.data(ofType: "com.adobe.pdf")
@@ -146,23 +146,23 @@ final class NanoPDFTests: XCTestCase {
             model.canvas.setCurrentSelection(page.selection(for: NSRange(location: 0, length: 4)), animate: false)
             model.startComment()
             model.draft = "First"
-            model.bubble = nil
+            model.closeBubble()
         }
         let mark = try XCTUnwrap(marks(in: document.pdf).first)
         XCTAssertEqual(mark.comment, "First")
-        step { model.clicked(mark); XCTAssertEqual(model.draft, "First"); model.draft = ""; model.bubble = nil }
+        step { model.clicked(mark); XCTAssertEqual(model.draft, "First"); model.draft = ""; model.closeBubble() }
         XCTAssertEqual(mark.comment, "")
-        XCTAssertNil(Mark.badge(for: mark.annotation))
+        XCTAssertNil(mark.badge)
         undo.undo()
         XCTAssertEqual(mark.comment, "First")
-        XCTAssertNotNil(Mark.badge(for: mark.annotation))
+        XCTAssertNotNil(mark.badge)
     }
 
     func testMarkingTheSameWordsAgainDoesNotStack() throws {
         let (document, model) = try open(makePDF(pages: [["Some words"]]))
         let page = document.pdf.page(at: 0)!
         func select() { model.canvas.setCurrentSelection(page.selection(for: NSRange(location: 0, length: 4)), animate: false) }
-        select(); model.startComment(); model.draft = "Keep this"; model.bubble = nil
+        select(); model.startComment(); model.draft = "Keep this"; model.closeBubble()
         select(); model.choose(Ink.all[3])
         XCTAssertEqual(marks(in: document.pdf).count, 1)
         XCTAssertEqual(marks(in: document.pdf).first?.comment, "Keep this")
@@ -201,7 +201,7 @@ final class NanoPDFTests: XCTestCase {
             model.canvas.setCurrentSelection(document.pdf.page(at: index)!.selection(for: NSRange(location: 0, length: length)), animate: false)
         }
         select(1, 5); model.apply(.strikethrough)
-        select(0, 5); model.startComment(); model.draft = "Why?"; model.bubble = nil
+        select(0, 5); model.startComment(); model.draft = "Why?"; model.closeBubble()
         XCTAssertEqual(model.notes.map(\.quote), ["Alpha", "Gamma"])
         XCTAssertEqual(Note.text(for: model.notes, title: "Greek.pdf"),
                        "# Greek.pdf\n\n## Page 1\n\n> Alpha\n\nWhy?\n\n## Page 2\n\n> ~~Gamma~~\n")
@@ -427,10 +427,8 @@ final class NanoPDFTests: XCTestCase {
         model.finishWriting()
         XCTAssertEqual(Mark.all(on: document.pdf.page(at: 0)!).map(\.comment), ["Half a thou"])
 
-        let before = model.nameVersion
         document.fileURL = URL(fileURLWithPath: "/tmp/Renamed copy.pdf")
         RunLoop.main.run(until: Date() + 0.05)
-        XCTAssertGreaterThan(model.nameVersion, before, "the toolbar picks up the new name")
         XCTAssertTrue(model.fileName.hasPrefix("Renamed copy"))
         document.fileURL = nil
         document.close()
@@ -491,7 +489,7 @@ final class NanoPDFTests: XCTestCase {
 
         let words = try XCTUnwrap(document.pdf.findString("words to mark", withOptions: []).first)
         model.canvas.setCurrentSelection(words, animate: false)
-        model.bubble = .init(frame: CGRect(x: 300, y: 300, width: 100, height: 16), mark: nil, isWriting: false)
+        model.selected(words)
         try picture("6-selection")
         model.choose(Ink.all[1])
         model.clicked(try XCTUnwrap(Mark.all(on: page).first { $0.kind == .highlight }))

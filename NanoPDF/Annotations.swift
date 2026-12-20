@@ -62,6 +62,8 @@ struct Mark: Equatable {
 
     /// Nil for kinds we list but don't make, such as sticky notes from other apps.
     var kind: Kind? { annotation.type.flatMap(Kind.init) }
+    /// Whether it marks text, including the squiggly lines other apps make.
+    var isOnText: Bool { kind != nil || annotation.type == "Squiggly" }
     /// A note placed on the page rather than on text.
     var isSticky: Bool { annotation.type == "Text" }
     var comment: String { annotation.contents?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
@@ -89,28 +91,26 @@ struct Mark: Equatable {
 
     /// The text under the mark.
     var quote: String {
-        guard kind != nil || annotation.type == "Squiggly" else { return "" }
+        guard isOnText else { return "" }
         // Shrink each box so it doesn't pick up the lines above and below.
         return boxes.compactMap { page.selection(for: $0.insetBy(dx: 0.5, dy: $0.height * 0.3))?.string }
             .joined(separator: " ").split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
     /// Where the small "has a comment" badge goes.
-    static func badge(for annotation: PDFAnnotation) -> CGRect? {
-        guard let type = annotation.type, Kind(rawValue: type) != nil || type == "Squiggly",
-              let text = annotation.contents, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+    var badge: CGRect? {
+        guard isOnText, !comment.isEmpty else { return nil }
         let bounds = annotation.bounds
         return CGRect(x: bounds.maxX + 2, y: bounds.maxY - 9, width: 11, height: 9)
     }
 
     static func at(_ point: CGPoint, on page: PDFPage) -> Mark? {
-        page.annotations.last { annotation in
-            guard let type = annotation.type else { return false }
-            if type == "Text" { return annotation.bounds.insetBy(dx: -2, dy: -2).contains(point) }
-            guard Kind(rawValue: type) != nil || type == "Squiggly" else { return false }
-            if let badge = badge(for: annotation), badge.insetBy(dx: -2, dy: -2).contains(point) { return true }
-            return Mark(page: page, annotation: annotation).boxes.contains { $0.contains(point) }
-        }.map { Mark(page: page, annotation: $0) }
+        page.annotations.map { Mark(page: page, annotation: $0) }.last { mark in
+            if mark.isSticky { return mark.annotation.bounds.insetBy(dx: -2, dy: -2).contains(point) }
+            guard mark.isOnText else { return false }
+            if let badge = mark.badge, badge.insetBy(dx: -2, dy: -2).contains(point) { return true }
+            return mark.boxes.contains { $0.contains(point) }
+        }
     }
 
     /// One annotation per page, with a separate box for each line of text.

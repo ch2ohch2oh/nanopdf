@@ -48,9 +48,7 @@ final class ReaderModel {
     private(set) var pageVersions: [Int: Int] = [:]
     private(set) var rotation = 0
 
-    var bubble: Bubble? {
-        didSet { if let old = oldValue?.mark, old != bubble?.mark { saveComment(on: old) } }
-    }
+    private(set) var bubble: Bubble?
     /// The comment being written in the bubble.
     var draft = "" { didSet { if draft != oldValue { document?.refreshEdited() } } }
     /// A sticky note that's on the page but has no text yet. It goes away again if it stays empty.
@@ -82,6 +80,7 @@ final class ReaderModel {
     init(document: PDFFileDocument) {
         self.document = document
         pdf = document.pdf
+        fileName = document.displayName ?? ""
         canvas.model = self
         isLocked = pdf.isLocked
         observeSearch()
@@ -93,12 +92,8 @@ final class ReaderModel {
 
     var compact: Bool { width < Theme.toolbarCompactWidth }
     var panelWidth: CGFloat { min(240, max(212, width * 0.3)) }
-    /// Bumped when the file gets a new name, so the toolbar shows it.
-    var nameVersion = 0
-    var fileName: String {
-        _ = nameVersion
-        return document?.displayName ?? ""
-    }
+    /// Shown in the toolbar. The document updates it when the file gets a new name.
+    var fileName: String
 
     private func load() {
         pageCount = pdf.pageCount
@@ -144,7 +139,7 @@ final class ReaderModel {
     func scrolled() {
         guard !isLocked, pageCount > 0 else { return }
         let origin = canvas.scrollOrigin
-        if bubble != nil { bubble = nil }
+        closeBubble()
         if let picked, abs(picked.origin.y - origin.y) < 3, abs(picked.origin.x - origin.x) < 3 {
             setPlace(page: picked.page, chapter: picked.chapter)
         } else {
@@ -152,10 +147,7 @@ final class ReaderModel {
             if let page = canvas.currentPage { setPlace(page: pdf.index(for: page), chapter: nil) }
         }
         saveTask?.cancel()
-        saveTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(600))
-            if !Task.isCancelled { self?.saveReadingPosition() }
-        }
+        saveTask = .after(.milliseconds(600)) { [weak self] in self?.saveReadingPosition() }
     }
 
     private func setPlace(page: Int, chapter: Int?) {
@@ -197,10 +189,7 @@ final class ReaderModel {
             origin = place
         }
         originTask?.cancel()
-        originTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(12))
-            if !Task.isCancelled { self?.origin = nil }
-        }
+        originTask = .after(.seconds(12)) { [weak self] in self?.origin = nil }
     }
 
     var currentOrigin: Origin? {
@@ -223,14 +212,16 @@ final class ReaderModel {
     func go(to chapter: Chapter) {
         guard let page = pdf.page(at: chapter.page) else { return }
         offerBack()
-        canvas.finishOpening()
-        if let top = chapter.top, page.rotation % 360 == 0 {
-            let box = page.bounds(for: canvas.displayBox)
-            canvas.go(to: PDFDestination(page: page, at: CGPoint(x: box.minX, y: min(box.maxY, top + 12))))
-        } else {
-            canvas.go(to: page)
-        }
+        scroll(to: chapter.top.map { $0 + 12 }, on: page)
         pick(page: chapter.page, chapter: chapter.id)
+    }
+
+    /// Brings a height on the page to the top of the view. Without one, or on a turned page, goes to the page itself.
+    private func scroll(to y: CGFloat?, on page: PDFPage) {
+        canvas.finishOpening()
+        guard let y, page.rotation % 360 == 0 else { return canvas.go(to: page) }
+        let box = page.bounds(for: canvas.displayBox)
+        canvas.go(to: PDFDestination(page: page, at: CGPoint(x: box.minX, y: min(box.maxY, y))))
     }
 
     private func pick(page: Int, chapter: Int?) {
@@ -241,7 +232,7 @@ final class ReaderModel {
     /// Returns false and explains why if the text isn't a page in this document.
     func go(toPageText text: String) -> Bool {
         guard let number = Int(text.trimmingCharacters(in: .whitespaces)), (1...max(1, pageCount)).contains(number) else {
-            show("Enter a page from 1 to \(pageCount)")
+            showMessage("Enter a page from 1 to \(pageCount)")
             return false
         }
         go(toPage: number - 1)
@@ -267,7 +258,7 @@ final class ReaderModel {
     func zoomChanged() {
         if zoom != canvas.scaleFactor { zoom = canvas.scaleFactor }
         if fit != canvas.fit { fit = canvas.fit }
-        if bubble != nil { bubble = nil }
+        closeBubble()
     }
 
     /// Gives the keyboard back to the page after typing in the toolbar, so the arrow keys scroll.
@@ -315,6 +306,7 @@ final class ReaderModel {
 
     func selected(_ selection: PDFSelection) {
         guard let page = selection.pages.first else { return }
+        closeBubble()
         bubble = Bubble(frame: canvas.frameFromTop(selection.bounds(for: page), on: page))
     }
 
@@ -324,10 +316,17 @@ final class ReaderModel {
     }
 
     private func open(_ mark: Mark, writing: Bool = false) {
-        bubble = nil
+        closeBubble()
         draft = mark.comment
         bubble = Bubble(frame: canvas.frameFromTop(mark.annotation.bounds, on: mark.page), mark: mark,
                         isWriting: writing || !mark.comment.isEmpty)
+    }
+
+    /// Closes the bubble, if one is open, and puts what was written in it into the PDF.
+    func closeBubble() {
+        guard let closing = bubble else { return }
+        bubble = nil
+        if let mark = closing.mark { saveComment(on: mark) }
     }
 
     /// Colors the clicked annotation, or highlights the selected text.
@@ -373,14 +372,14 @@ final class ReaderModel {
 
     /// Puts anything still being typed into the PDF.
     func finishWriting() {
-        bubble = nil
+        closeBubble()
         if let window = canvas.window, let editor = window.firstResponder as? NSView,
            editor !== canvas, editor.isDescendant(of: canvas) { window.makeFirstResponder(canvas) }
     }
 
     func addNote(at point: CGPoint, on page: PDFPage) {
-        bubble = nil
-        guard canAnnotate else { return show("This PDF is protected, so it can’t be annotated") }
+        closeBubble()
+        guard canAnnotate else { return showMessage("This PDF is protected, so it can’t be annotated") }
         canvas.clearSelection()
         let mark = Mark.sticky(at: point, on: page)
         page.addAnnotation(mark.annotation)
@@ -402,13 +401,7 @@ final class ReaderModel {
         mark.page.removeAnnotation(mark.annotation)
         mark.annotation.bounds = bounds
         mark.page.addAnnotation(mark.annotation)
-        undo?.registerUndo(withTarget: self) { model in
-            MainActor.assumeIsolated {
-                model.bubble = nil
-                model.move(mark, to: old)
-            }
-        }
-        undo?.setActionName("Move Note")
+        registerUndo("Move Note") { $0.move(mark, to: old) }
         touched([mark])
     }
 
@@ -424,8 +417,8 @@ final class ReaderModel {
     private func annotate(_ kind: Mark.Kind) -> Mark? {
         guard let selection = canvas.selectedText else { return nil }
         guard canAnnotate else {
-            bubble = nil
-            show("This PDF is protected, so it can’t be annotated")
+            closeBubble()
+            showMessage("This PDF is protected, so it can’t be annotated")
             return nil
         }
         let marks = Mark.make(kind, over: selection, ink: ink)
@@ -438,45 +431,51 @@ final class ReaderModel {
             mark.annotation.contents = same.first { $0.page === mark.page && !$0.comment.isEmpty }?.annotation.contents
         }
         canvas.clearSelection()
-        bubble = nil
+        closeBubble()
         if !marks.isEmpty { replace(same, with: marks, named: kind.title) }
         return marks.first
     }
 
     private func restyle(_ mark: Mark, as kind: Mark.Kind, ink: Ink) {
-        bubble = nil
-        let old = Mark.all(on: mark.page).first { $0 == mark } ?? mark
-        replace([old], with: [old.restyled(as: kind, color: kind.color(ink))], named: "Change Annotation")
+        closeBubble()
+        replace([mark], with: [mark.restyled(as: kind, color: kind.color(ink))], named: "Change Annotation")
     }
 
     func removeBubbleMark() {
         guard let mark = bubble?.mark else { return }
-        draft = mark.comment
-        let wasNew = pendingNote == mark
+        if pendingNote == mark {
+            // Closing an empty note takes it off the page.
+            draft = ""
+            return closeBubble()
+        }
+        // The annotation is going away, so don't save what was being written.
         bubble = nil
-        if wasNew { return }
         replace([mark], with: [], named: mark.isSticky ? "Remove Note" : "Remove Annotation")
-        show(mark.isSticky ? "Note removed" : mark.comment.isEmpty ? "Annotation removed" : "Annotation and comment removed", canUndo: true)
+        showMessage(mark.isSticky ? "Note removed" : mark.comment.isEmpty ? "Annotation removed" : "Annotation and comment removed", canUndo: true)
     }
 
     func copySelection() {
         canvas.copy(nil)
-        bubble = nil
-        show("Copied")
+        closeBubble()
+        showMessage("Copied")
     }
 
     private var undo: UndoManager? { document?.undoManager }
 
-    private func replace(_ old: [Mark], with new: [Mark], named name: String) {
-        old.forEach { $0.page.removeAnnotation($0.annotation) }
-        new.forEach { $0.page.addAnnotation($0.annotation) }
+    private func registerUndo(_ name: String, _ work: @escaping @MainActor (ReaderModel) -> Void) {
         undo?.registerUndo(withTarget: self) { model in
             MainActor.assumeIsolated {
-                model.bubble = nil
-                model.replace(new, with: old, named: name)
+                model.closeBubble()
+                work(model)
             }
         }
         undo?.setActionName(name)
+    }
+
+    private func replace(_ old: [Mark], with new: [Mark], named name: String) {
+        old.forEach { $0.page.removeAnnotation($0.annotation) }
+        new.forEach { $0.page.addAnnotation($0.annotation) }
+        registerUndo(name) { $0.replace(new, with: old, named: name) }
         touched(old + new, markersChanged: (old + new).contains { !$0.isSticky && !$0.comment.isEmpty })
     }
 
@@ -491,7 +490,7 @@ final class ReaderModel {
             replace([], with: [mark], named: "Add Note")
         } else if mark.isSticky, text.isEmpty, !mark.comment.isEmpty {
             replace([mark], with: [], named: "Remove Note")
-            show("Note removed", canUndo: true)
+            showMessage("Note removed", canUndo: true)
         } else {
             setComment(text, on: mark)
         }
@@ -505,13 +504,7 @@ final class ReaderModel {
         // PDFKit only redraws the page when an annotation comes or goes, and the comment marker must update.
         mark.page.removeAnnotation(mark.annotation)
         mark.page.addAnnotation(mark.annotation)
-        undo?.registerUndo(withTarget: self) { model in
-            MainActor.assumeIsolated {
-                model.bubble = nil
-                model.setComment(old, on: mark)
-            }
-        }
-        undo?.setActionName("Comment")
+        registerUndo("Comment") { $0.setComment(old, on: mark) }
         touched([mark], markersChanged: !mark.isSticky && old.isEmpty != text.isEmpty)
     }
 
@@ -546,27 +539,20 @@ final class ReaderModel {
 
     func go(to note: Note) {
         offerBack()
-        canvas.finishOpening()
-        let bounds = note.mark.annotation.bounds
-        let box = note.mark.page.bounds(for: canvas.displayBox)
-        if note.mark.page.rotation % 360 == 0 {
-            canvas.go(to: PDFDestination(page: note.mark.page, at: CGPoint(x: box.minX, y: min(box.maxY, bounds.maxY + 110))))
-        } else {
-            canvas.go(to: note.mark.page)
-        }
+        scroll(to: note.mark.annotation.bounds.maxY + 110, on: note.mark.page)
         pick(page: note.page, chapter: nil)
         // Scrolling closes the bubble, so open it once the view has settled.
         DispatchQueue.main.async { self.clicked(note.mark) }
     }
 
     func copyNotes() {
-        bubble = nil
+        closeBubble()
         loadNotes()
         let notes = notes
-        guard !notes.isEmpty else { return show("There are no notes to copy") }
+        guard !notes.isEmpty else { return showMessage("There are no notes to copy") }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(Note.text(for: notes, title: fileName), forType: .string)
-        show(notes.count == 1 ? "Copied 1 note" : "Copied \(notes.count) notes")
+        showMessage(notes.count == 1 ? "Copied 1 note" : "Copied \(notes.count) notes")
     }
 
     func undoLast() {
@@ -576,24 +562,21 @@ final class ReaderModel {
 
     func save() {
         // Saving puts in whatever is still being typed. Doing that here first would briefly clear `edited`.
-        if edited { document?.save(nil) } else { bubble = nil }
+        if edited { document?.save(nil) } else { closeBubble() }
     }
 
     // MARK: Messages
 
-    func show(_ text: String, canUndo: Bool = false) {
+    func showMessage(_ text: String, canUndo: Bool = false) {
         toast = Toast(text: text, canUndo: canUndo)
         toastTask?.cancel()
-        toastTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(canUndo ? 6 : 2.6))
-            if !Task.isCancelled { self?.toast = nil }
-        }
+        toastTask = .after(.seconds(canUndo ? 6 : 2.6)) { [weak self] in self?.toast = nil }
     }
 
     /// Escape closes whatever is on top.
     func escape() {
         if bubble != nil {
-            bubble = nil
+            closeBubble()
             canvas.clearSelection()
         } else if searchOpen {
             closeSearch()
@@ -631,9 +614,8 @@ final class ReaderModel {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         searching = true
-        searchTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(200))
-            guard let self, !Task.isCancelled else { return }
+        searchTask = .after(.milliseconds(200)) { [weak self] in
+            guard let self else { return }
             self.searchStart = self.pageIndex
             self.pdf.beginFindString(text, withOptions: [.caseInsensitive, .diacriticInsensitive])
         }
@@ -683,10 +665,7 @@ final class ReaderModel {
 
     private func paintMatchesSoon() {
         guard paintTask == nil || paintTask?.isCancelled == true else { return }
-        paintTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(150))
-            if !Task.isCancelled { self?.paintMatches() }
-        }
+        paintTask = .after(.milliseconds(150)) { [weak self] in self?.paintMatches() }
     }
 
     private func paintMatches() {

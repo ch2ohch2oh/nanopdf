@@ -55,7 +55,7 @@ class PDFFileDocument: NSDocument {
 
     /// Changes after Save As, and when the file is renamed in Finder.
     override var fileURL: URL? {
-        didSet { DispatchQueue.main.async { self.model?.nameVersion += 1 } }
+        didSet { DispatchQueue.main.async { self.model?.fileName = self.displayName ?? "" } }
     }
 
     // MARK: Saving and closing
@@ -93,7 +93,7 @@ class PDFFileDocument: NSDocument {
             case .alertThirdButtonReturn:
                 super.save(withDelegate: delegate, didSave: didSave, contextInfo: contextInfo)
             default:
-                self.report(saved: false, to: delegate, didSave, contextInfo)
+                self.reportCancelled(to: delegate, didSave, contextInfo)
             }
         }
     }
@@ -121,10 +121,10 @@ class PDFFileDocument: NSDocument {
     }
 
     /// Whoever asked for the save is waiting for `document(_:didSave:contextInfo:)`, even if it was cancelled.
-    private func report(saved: Bool, to delegate: Any?, _ selector: Selector?, _ contextInfo: UnsafeMutableRawPointer?) {
+    private func reportCancelled(to delegate: Any?, _ selector: Selector?, _ contextInfo: UnsafeMutableRawPointer?) {
         guard let selector, let target = delegate as? NSObject, target.responds(to: selector) else { return }
         typealias Reply = @convention(c) (NSObject, Selector, NSDocument, Bool, UnsafeMutableRawPointer?) -> Void
-        unsafeBitCast(target.method(for: selector), to: Reply.self)(target, selector, self, saved, contextInfo)
+        unsafeBitCast(target.method(for: selector), to: Reply.self)(target, selector, self, false, contextInfo)
     }
 
     override func printOperation(withSettings printSettings: [NSPrintInfo.AttributeKey: Any]) throws -> NSPrintOperation {

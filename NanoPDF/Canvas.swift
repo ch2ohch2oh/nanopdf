@@ -189,10 +189,7 @@ final class Canvas: PDFView {
         opening = model?.openingPlace()
         goToOpening()
         model?.canvasReady()
-        Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(500))
-            self?.isOpening = false
-        }
+        Task.after(.milliseconds(500)) { [weak self] in self?.isOpening = false }
     }
 
     private func goToOpening() {
@@ -241,9 +238,7 @@ final class Canvas: PDFView {
     private func settleZoom() {
         prefetcher.reset()
         zoomSettling?.cancel()
-        zoomSettling = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(150))
-            guard !Task.isCancelled else { return }
+        zoomSettling = .after(.milliseconds(150)) { [weak self] in
             self?.zoomSettling = nil
             self?.prefetch()
         }
@@ -291,7 +286,7 @@ final class Canvas: PDFView {
         downPoint = convert(event.locationInWindow, from: nil)
         awaitingMouseUp = true
         downOrigin = model?.currentOrigin
-        model?.bubble = nil
+        model?.closeBubble()
         // Handle sticky notes ourselves. PDFKit would open its own pop-up, which skips undo.
         if let page = page(for: downPoint, nearest: false), let mark = Mark.at(convert(downPoint, to: page), on: page), mark.isSticky {
             awaitingMouseUp = false
@@ -373,7 +368,7 @@ final class Canvas: PDFView {
     override func draw(_ page: PDFPage, to context: CGContext) {
         super.draw(page, to: context)
         for annotation in page.annotations {
-            guard let badge = Mark.badge(for: annotation) else { continue }
+            guard let badge = Mark(page: page, annotation: annotation).badge else { continue }
             context.saveGState()
             page.transform(context, for: displayBox)
             context.setFillColor(CGColor(srgbRed: 0.92, green: 0.5, blue: 0.1, alpha: 1))
