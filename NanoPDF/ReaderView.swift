@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 struct ReaderView: View {
     @Bindable var model: ReaderModel
+    let resizeToolbar: (CGFloat) -> Void
     @State private var sidebarOffset: CGFloat = 0
 
     var body: some View {
@@ -40,7 +41,7 @@ struct ReaderView: View {
             }
         }
         .overlay(alignment: .top) { Divider() }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { model.width = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { resizeToolbar($0) }
         .onDrop(of: [.fileURL], isTargeted: nil, perform: PDFDrop.open)
     }
 }

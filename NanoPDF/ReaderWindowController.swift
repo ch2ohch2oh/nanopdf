@@ -20,7 +20,9 @@ final class ReaderWindowController: NSWindowController, NSToolbarDelegate, NSMen
         window.toolbarStyle = .unified
         window.isRestorable = false
         window.tabbingMode = .automatic
-        let host = NSHostingView(rootView: ReaderView(model: model))
+        let host = NSHostingView(rootView: ReaderView(model: model) { [weak self] width in
+            self?.resizeToolbar(width)
+        })
         host.sizingOptions = []
         window.contentView = host
 
@@ -41,6 +43,20 @@ final class ReaderWindowController: NSWindowController, NSToolbarDelegate, NSMen
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
     // MARK: Toolbar
+
+    private func resizeToolbar(_ width: CGFloat) {
+        let wasCompact = model.compact
+        let hadTitle = model.showsToolbarTitle
+        model.width = width
+        // AppKit caches the sizes of items moved into overflow, even when their SwiftUI content shrinks.
+        for item in window?.toolbar?.items ?? [] {
+            if item.itemIdentifier == .leading && (hadTitle != model.showsToolbarTitle || wasCompact != model.compact) {
+                item.view = host(LeadingControls(model: model))
+            } else if item.itemIdentifier == .center && wasCompact != model.compact {
+                item.view = host(CenterControls(model: model))
+            }
+        }
+    }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         [.leading, .flexibleSpace, .center, .flexibleSpace, .trailing]

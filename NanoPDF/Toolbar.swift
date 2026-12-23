@@ -15,10 +15,12 @@ struct LeadingControls: View {
                 .buttonStyle(FlatButtonStyle(isOn: model.panelOpen))
                 .help(model.panelOpen ? "Hide sidebar (⌥⌘S)" : "Show sidebar (⌥⌘S)")
                 .layoutPriority(1)
-            Text(model.fileName).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
-                .frame(maxWidth: max(60, min(260, model.width / 2 - 295)), alignment: .leading)
-                .padding(.leading, 8)
-                .help(model.fileName)
+            if model.showsToolbarTitle {
+                Text(model.fileName).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
+                    .frame(maxWidth: max(60, min(260, model.width / 2 - 295)), alignment: .leading)
+                    .padding(.leading, 8)
+                    .help(model.fileName)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .labelStyle(.iconOnly)

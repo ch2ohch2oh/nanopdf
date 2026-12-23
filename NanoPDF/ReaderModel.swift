@@ -107,6 +107,7 @@ final class ReaderModel {
 
     deinit { observers.forEach(NotificationCenter.default.removeObserver) }
 
+    var showsToolbarTitle: Bool { width >= 600 }
     var compact: Bool { width < Theme.toolbarCompactWidth }
 
     // Keep space for the search box and annotation controls, even in the smallest window.

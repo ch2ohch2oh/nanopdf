@@ -704,10 +704,17 @@ final class NanoPDFTests: XCTestCase {
         defer { document.close() }
         let window = try XCTUnwrap(document.windowControllers.first?.window)
         let toolbar = try XCTUnwrap(window.toolbar)
-        for width in [1080, 520, 720] {
+        let model = try XCTUnwrap((document.windowControllers.first as? ReaderWindowController)?.model)
+        model.fileName = "A long document name that needs truncation.pdf"
+        for width in [1080, 520, 600, 720, 520] {
             window.setContentSize(NSSize(width: width, height: 600))
             window.layoutIfNeeded()
+            // AppKit lays out the toolbar again after SwiftUI reports the new content width.
             RunLoop.main.run(until: Date() + 0.25)
+            wait(upTo: 2) {
+                model.width == CGFloat(width) && toolbar.visibleItems?.filter { $0.view != nil }.count == 3
+            }
+            XCTAssertEqual(model.width, CGFloat(width))
             let visible = try XCTUnwrap(toolbar.visibleItems)
             XCTAssertEqual(visible.filter { $0.view != nil }.count, 3, "Toolbar overflow at \(width)")
         }
