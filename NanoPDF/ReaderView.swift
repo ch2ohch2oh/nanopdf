@@ -23,7 +23,6 @@ struct ReaderView: View {
                     .onDisappear { sidebarOffset = 0 }
             }
             GeometryReader { area in
-                let origin = model.origin.flatMap { $0.page == model.pageIndex ? nil : $0 }
                 ZStack(alignment: .topLeading) {
                     Color(nsColor: Theme.canvas)
                     if model.isLocked {
@@ -34,14 +33,7 @@ struct ReaderView: View {
                     }
                 }
                 .overlay(alignment: .topTrailing) { if model.searchOpen { SearchBox(model: model).padding(10) } }
-                .overlay {
-                    BottomRow {
-                        if let origin { BackButton(model: model, origin: origin).layoutValue(key: BottomRow.IsLeading.self, value: true) }
-                        if let toast = model.toast { ToastView(model: model, toast: toast) }
-                    }
-                    .padding(14)
-                    .animation(.easeOut(duration: 0.15), value: origin == nil)
-                }
+                .overlay(alignment: .bottom) { if let toast = model.toast { ToastView(model: model, toast: toast).padding(20) } }
                 .clipped()
             }
         }
@@ -237,52 +229,6 @@ struct SelectionBubble: View {
     private var y: CGFloat {
         let above = bubble.frame.minY - size.height - 8, below = bubble.frame.maxY + 8
         return above >= 8 ? above : max(8, min(area.height - size.height - 8, below))
-    }
-}
-
-/// Puts the Back button in the bottom left corner and the toast in the middle, moving the toast up when they would touch.
-private struct BottomRow: Layout {
-    struct IsLeading: LayoutValueKey { static let defaultValue = false }
-    private let gap: CGFloat = 10
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        proposal.replacingUnspecifiedDimensions()
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let offer = ProposedViewSize(width: bounds.width, height: nil)
-        var back = CGRect.null
-        for view in subviews where view[IsLeading.self] {
-            let size = view.sizeThatFits(offer)
-            back = CGRect(x: bounds.minX, y: bounds.maxY - size.height, width: size.width, height: size.height)
-            view.place(at: back.origin, proposal: ProposedViewSize(size))
-        }
-        for view in subviews where !view[IsLeading.self] {
-            let size = view.sizeThatFits(offer)
-            let x = bounds.midX - size.width / 2
-            let bottom = !back.isNull && x < back.maxX + gap ? back.minY - gap : bounds.maxY
-            view.place(at: CGPoint(x: x, y: bottom - size.height), proposal: ProposedViewSize(size))
-        }
-    }
-}
-
-/// Offers the way back after following a link or jumping to a section.
-struct BackButton: View {
-    let model: ReaderModel
-    let origin: ReaderModel.Origin
-
-    var body: some View {
-        HStack(spacing: 2) {
-            Button { model.goBack() } label: {
-                Label("Back to page \(origin.page + 1)", systemImage: "arrow.uturn.backward").padding(.leading, 12).frame(height: 36)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            Button("Dismiss", systemImage: "xmark") { model.dismissBack() }
-                .labelStyle(.iconOnly).buttonStyle(FlatButtonStyle(width: 28)).font(.caption).help("Dismiss")
-        }
-        .padding(.trailing, 3)
-        .modifier(Floating())
     }
 }
 
