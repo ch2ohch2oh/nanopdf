@@ -46,7 +46,14 @@ final class ReaderModel {
     private(set) var showingSaved = false
     @ObservationIgnored private var savedIndicatorTask: Task<Void, Never>?
 
-    var panelOpen = false
+    var panelOpen = false {
+        // The keyboard may have been in the sidebar. Hand it back, unless something is being typed elsewhere.
+        didSet { if !panelOpen, !(canvas.window?.firstResponder is NSText) { focusPage() } }
+    }
+    /// Set to move the keyboard into the sidebar, which clears it.
+    var panelWantsFocus = false
+    /// The note last opened from the sidebar, where the arrow keys carry on from.
+    private(set) var pickedNote: Note.ID?
     var panel = Panel.contents
     var collapsed: Set<Int> = []
     /// Bumped when a page's highlights change so its thumbnail redraws.
@@ -253,6 +260,85 @@ final class ReaderModel {
     private func pick(page: Int, chapter: Int?) {
         picked = (page, chapter, canvas.scrollOrigin)
         setPlace(page: page, chapter: chapter)
+    }
+
+    // MARK: Sidebar
+
+    /// Opens the sidebar on a tab, ready for the arrow keys.
+    func show(_ panel: Panel) {
+        guard !isLocked else { return }
+        self.panel = panel
+        panelOpen = true
+        panelWantsFocus = true
+    }
+
+    /// Rows whose parents are all expanded.
+    var visibleChapters: [Chapter] {
+        var hidden: Set<Int> = []
+        return chapters.filter { chapter in
+            guard let parent = chapter.parent else { return true }
+            if hidden.contains(parent) || collapsed.contains(parent) {
+                hidden.insert(chapter.id)
+                return false
+            }
+            return true
+        }
+    }
+
+    /// The current section, or its nearest visible parent.
+    func currentChapter(in rows: [Chapter]) -> Int? {
+        let visible = Set(rows.map(\.id))
+        var id = chapterIndex
+        while let now = id, !visible.contains(now) { id = chapters[now].parent }
+        return id
+    }
+
+    /// Up and down in the sidebar.
+    func movePanel(by step: Int) {
+        func next(_ current: Int?, _ count: Int) -> Int? {
+            guard let current else { return count > 0 ? 0 : nil }
+            let index = current + step
+            return (0..<count).contains(index) ? index : nil
+        }
+        switch panel {
+        case .contents:
+            let rows = visibleChapters, current = currentChapter(in: rows)
+            if let index = next(rows.firstIndex { $0.id == current }, rows.count) { go(to: rows[index]) }
+        case .pages:
+            if let index = next(pageIndex, pageCount) { go(toPage: index) }
+        case .notes:
+            let notes = notes
+            if let current = notes.firstIndex(where: { $0.id == pickedNote }) {
+                if let index = next(current, notes.count) { go(to: notes[index], opening: false) }
+            } else if let note = notes.first(where: { $0.page >= pageIndex }) ?? notes.last {
+                go(to: note, opening: false)
+            }
+        }
+    }
+
+    /// Leaves the keyboard with the page after a click, so Space and the arrows scroll what was just opened.
+    func clickPanelRow(_ go: () -> Void) {
+        // First, because opening a note may then move the keyboard into its comment.
+        focusPage()
+        go()
+    }
+
+    /// Return in the sidebar: opens the note, or gives the keyboard back to the page.
+    func choosePanelRow() {
+        if panel == .notes, let note = notes.first(where: { $0.id == pickedNote }) { go(to: note) } else { focusPage() }
+    }
+
+    /// Right and left in the contents: open or close a chapter, or step into it or out of it.
+    func expandPanel(_ open: Bool) {
+        guard panel == .contents, let id = currentChapter(in: visibleChapters) else { return }
+        let chapter = chapters[id], isOpen = chapter.hasChildren && !collapsed.contains(id)
+        if open {
+            if isOpen { movePanel(by: 1) } else { collapsed.remove(id) }
+        } else if isOpen {
+            collapsed.insert(id)
+        } else if let parent = chapter.parent {
+            go(to: chapters[parent])
+        }
     }
 
     /// Returns false and explains why if the text isn't a page in this document.
@@ -582,9 +668,11 @@ final class ReaderModel {
         return notes.isEmpty ? nil : notes
     }
 
-    func go(to note: Note) {
+    func go(to note: Note, opening: Bool = true) {
+        pickedNote = note.id
         scroll(to: note.mark.annotation.bounds.maxY + 110, on: note.mark.page)
         pick(page: note.page, chapter: nil)
+        guard opening else { return }
         // Scrolling closes the bubble, so open it once the view has settled.
         DispatchQueue.main.async { self.clicked(note.mark) }
     }

@@ -839,6 +839,57 @@ final class NanoPDFTests: XCTestCase {
         XCTAssertNil(model.toast)
     }
 
+    func testArrowKeysMoveThroughTheSidebar() throws {
+        func node(_ title: String, _ page: Int, _ children: [[String: Any]] = []) -> [String: Any] {
+            var node: [String: Any] = [kCGPDFOutlineTitle as String: title, kCGPDFOutlineDestination as String: page]
+            if !children.isEmpty { node[kCGPDFOutlineChildren as String] = children }
+            return node
+        }
+        let outline = [kCGPDFOutlineChildren as String: [node("Start", 1), node("Part", 2, [node("One", 3), node("Two", 4)]), node("End", 5)]]
+        let (document, model) = try open(makePDF(pages: (1...5).map { ["Page \($0)"] }, outline: outline))
+        func current() -> String? { model.currentChapter(in: model.visibleChapters).map { model.chapters[$0].title } }
+
+        model.show(.contents)
+        XCTAssertTrue(model.panelOpen)
+        model.go(to: model.chapters[0])
+        model.movePanel(by: -1)
+        XCTAssertEqual(current(), "Start", "stops at the top")
+        model.movePanel(by: 1); model.movePanel(by: 1)
+        XCTAssertEqual(current(), "One")
+        model.expandPanel(false)
+        XCTAssertEqual(current(), "Part", "left goes out to the parent")
+        XCTAssertTrue(model.collapsed.isEmpty)
+        model.expandPanel(false)
+        XCTAssertEqual(model.visibleChapters.map(\.title), ["Start", "Part", "End"], "then closes it")
+        model.movePanel(by: 1)
+        XCTAssertEqual(current(), "End", "skips what's hidden")
+        model.movePanel(by: 1)
+        XCTAssertEqual(current(), "End", "stops at the bottom")
+        model.movePanel(by: -1); model.expandPanel(true)
+        XCTAssertTrue(model.collapsed.isEmpty)
+        XCTAssertEqual(current(), "Part", "right opens it first")
+        model.expandPanel(true)
+        XCTAssertEqual(current(), "One")
+
+        model.show(.pages)
+        model.movePanel(by: 1)
+        XCTAssertEqual(model.pageIndex, 3)
+
+        for index in [0, 4] {
+            model.canvas.setCurrentSelection(document.pdf.page(at: index)!.selection(for: NSRange(location: 0, length: 4)), animate: false)
+            model.choose(Ink.all[0])
+        }
+        model.loadNotes()
+        model.closeBubble()
+        model.show(.notes)
+        model.movePanel(by: 1)
+        XCTAssertEqual(model.pickedNote, model.notes[1].id, "starts from the page being read")
+        model.movePanel(by: -1)
+        XCTAssertEqual(model.pickedNote, model.notes[0].id)
+        XCTAssertEqual(model.pageIndex, 0)
+        XCTAssertNil(model.bubble, "moving doesn't open notes")
+    }
+
     func testRotatingTheViewIsNotSaved() throws {
         let (document, model) = try open(makePDF(pages: [["One"], ["Two"]]))
         document.pdf.page(at: 1)!.rotation = 180

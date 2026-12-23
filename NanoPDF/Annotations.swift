@@ -66,6 +66,7 @@ struct Mark: Equatable {
     var isOnText: Bool { kind != nil || annotation.type == "Squiggly" }
     /// A note placed on the page rather than on text.
     var isSticky: Bool { annotation.type == "Text" }
+    var symbol: String { kind?.symbol ?? (isOnText ? "underline" : "text.bubble") }
     var comment: String { annotation.contents?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
 
     static func == (a: Mark, b: Mark) -> Bool { a.annotation === b.annotation }

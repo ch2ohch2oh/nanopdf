@@ -33,6 +33,7 @@ Highlights and notes are stored in the PDF itself as standard annotations. There
 | Search | ⌘F |
 | Go back after a jump or link | ⌘[ |
 | Toggle sidebar | ⌥⌘S |
+| Contents, pages or notes in the sidebar | ⌥⌘1, ⌥⌘2 or ⌥⌘3, then the arrow keys |
 | PDF info | ⌘I |
 | Highlight selected text | ⌃⌘H |
 | Comment on selected text | ⌃⌘M |
