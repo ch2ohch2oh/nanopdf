@@ -67,3 +67,40 @@ enum Opener {
 
     static func choose() { NSDocumentController.shared.openDocument(nil) }
 }
+
+/// File > Pinned: the files pinned in the recent files window, so they're in reach while reading.
+@MainActor
+final class PinnedMenu: NSObject, NSMenuDelegate {
+    static let shared = PinnedMenu(store: .shared)
+    private let store: ReadingStore
+
+    init(store: ReadingStore) { self.store = store }
+
+    /// Built each time it opens, so pinning or unpinning shows straight away.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        let urls = store.recent().filter { $0.place.pinnedAt != nil }.map(\.url)
+        guard !urls.isEmpty else {
+            let none = NSMenuItem(title: "No Pinned PDFs", action: nil, keyEquivalent: "")
+            none.isEnabled = false
+            return menu.addItem(none)
+        }
+        let names = urls.map { $0.deletingPathExtension().lastPathComponent }
+        for (url, name) in zip(urls, names) {
+            // Two files with one name are told apart by their folder.
+            let title = names.filter { $0 == name }.count > 1 ? "\(name) — \(url.deletingLastPathComponent().lastPathComponent)" : name
+            let item = NSMenuItem(title: title, action: #selector(open(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = url
+            item.toolTip = (url.path as NSString).abbreviatingWithTildeInPath
+            let icon = NSWorkspace.shared.icon(forFile: url.path)
+            icon.size = NSSize(width: 16, height: 16)
+            item.image = icon
+            menu.addItem(item)
+        }
+    }
+
+    @objc private func open(_ sender: NSMenuItem) {
+        if let url = sender.representedObject as? URL { Opener.open(url) }
+    }
+}

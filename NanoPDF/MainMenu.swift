@@ -30,9 +30,14 @@ enum MainMenu {
             item("Quit NanoPDF", #selector(NSApplication.terminate(_:)), "q"),
         ])
 
-        // AppKit adds Open Recent by itself, right after Open.
+        let pinned = item("Pinned", nil)
+        pinned.submenu = NSMenu(title: "Pinned")
+        pinned.submenu?.delegate = PinnedMenu.shared
+
+        // AppKit adds Open Recent by itself, right after Open, so Pinned ends up just below it.
         _ = menu("File", [
             item("Open…", #selector(NSDocumentController.openDocument(_:)), "o"),
+            pinned,
             .separator(),
             item("Close", #selector(NSWindow.performClose(_:)), "w"),
             item("Save", #selector(NSDocument.save(_:)), "s"),

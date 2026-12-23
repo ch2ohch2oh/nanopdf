@@ -18,7 +18,7 @@ You only need to do this once for each version.
 
 ## What it does
 
-- **Recent PDFs:** switch between covers and a list with folder paths. Pin files to keep them at the top, even after clearing Open Recent.
+- **Recent PDFs:** switch between covers and a list with folder paths. Pin files to keep them at the top, even after clearing Open Recent, and open them from **File > Pinned** while you read.
 - **Read:** contents, page thumbnails, search, two pages side by side, and dark pages. It reopens each file where you left off.
 - **Mark up:** select text to highlight, underline, strike through or comment. Add a note anywhere on a page.
 - **Fill in forms** and save your answers in the PDF.
