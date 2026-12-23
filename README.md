@@ -39,6 +39,7 @@ Highlights and notes are stored in the PDF itself as standard annotations. There
 | Zoom in or out | ⌘+ or ⌘−, or ⌘ and scroll |
 | Fit to width | ⌘9 |
 | Two pages | ⌘2 |
+| Rotate left or right | ⌘L or ⌘R |
 | Dark pages | ⇧⌘N |
 
 ## Build it

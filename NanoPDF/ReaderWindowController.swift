@@ -114,7 +114,8 @@ final class ReaderWindowController: NSWindowController, NSToolbarDelegate, NSMen
     @objc func fitWidth(_ sender: Any?) { model.canvas.setFit(.width) }
     @objc func fitPage(_ sender: Any?) { model.canvas.setFit(.page) }
     @objc func toggleTwoPages(_ sender: Any?) { model.toggleTwoPages() }
-    @objc func rotatePages(_ sender: Any?) { model.rotate() }
+    @objc func rotateLeft(_ sender: Any?) { model.rotate(clockwise: false) }
+    @objc func rotateRight(_ sender: Any?) { model.rotate() }
     @objc func toggleNight(_ sender: Any?) { Night.shared.isOn.toggle() }
     @objc func highlightText(_ sender: Any?) { model.apply(.highlight) }
     @objc func underlineText(_ sender: Any?) { model.apply(.underline) }

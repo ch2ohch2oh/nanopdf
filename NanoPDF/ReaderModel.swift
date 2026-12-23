@@ -376,13 +376,15 @@ final class ReaderModel {
         jump(toPage: page)
     }
 
-    func rotate() {
-        let page = pageIndex
-        rotation = (rotation + 90) % 360
+    /// Turns every page a quarter turn, for viewing only. Left is three turns right, so angles stay positive.
+    func rotate(clockwise: Bool = true) {
+        let page = pageIndex, turn = clockwise ? 90 : 270
+        rotation = (rotation + turn) % 360
         document?.viewRotation = rotation
-        for index in 0..<pageCount { pdf.page(at: index)?.rotation += 90 }
+        for index in 0..<pageCount { pdf.page(at: index)?.rotation += turn }
         canvas.layoutDocumentView()
-        canvas.setFit(fit ?? .comfortable)
+        // A fit is worked out again for the turned pages. A zoom the reader chose stays as it is.
+        if let fit = canvas.fit { canvas.setFit(fit) }
         jump(toPage: page)
     }
 
