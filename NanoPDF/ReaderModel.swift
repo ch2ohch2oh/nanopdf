@@ -113,7 +113,7 @@ final class ReaderModel {
 
     // Keep space for the search box and annotation controls, even in the smallest window.
     private func boundedPanelWidth(_ value: CGFloat) -> CGFloat {
-        max(212, min(value, 480, width / 2, width - 308))
+        max(212, min(value, 400, width / 2, width - 308))
     }
 
     func panelWidth(offset: CGFloat = 0) -> CGFloat {

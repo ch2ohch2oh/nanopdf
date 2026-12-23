@@ -643,7 +643,7 @@ final class NanoPDFTests: XCTestCase {
         try document.read(from: makePDF(pages: [["Words"]]), ofType: "com.adobe.pdf")
         let model = ReaderModel(document: document, defaults: defaults)
         XCTAssertEqual(model.panelWidth(), 240)
-        XCTAssertEqual(model.panelWidth(offset: 900), 480)
+        XCTAssertEqual(model.panelWidth(offset: 900), 400)
         model.resizePanel(by: 120)
         model.width = 520
         XCTAssertEqual(model.panelWidth(), 212)
