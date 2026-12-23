@@ -786,6 +786,25 @@ final class NanoPDFTests: XCTestCase {
         XCTAssertEqual(document.pdf.page(at: 0)!.rotation, 90, "the view itself stays rotated")
     }
 
+    func testRotatingLeftIsNotSaved() throws {
+        let (document, model) = try open(makePDF(pages: [["One"], ["Two"]]))
+        document.pdf.page(at: 1)!.rotation = 180
+        model.rotate(clockwise: false)
+        XCTAssertEqual((0..<2).map { document.pdf.page(at: $0)!.rotation }, [270, 90])
+        let saved = try XCTUnwrap(PDFDocument(data: document.data(ofType: "com.adobe.pdf")))
+        XCTAssertEqual((0..<2).map { saved.page(at: $0)!.rotation }, [0, 180])
+    }
+
+    func testRotatingRightThenLeftRestoresPages() throws {
+        let (document, model) = try open(makePDF(pages: [["One"], ["Two"]]))
+        document.pdf.page(at: 1)!.rotation = 90
+        model.rotate()
+        model.rotate(clockwise: false)
+        XCTAssertEqual((0..<2).map { document.pdf.page(at: $0)!.rotation }, [0, 90])
+        let saved = try XCTUnwrap(PDFDocument(data: document.data(ofType: "com.adobe.pdf")))
+        XCTAssertEqual((0..<2).map { saved.page(at: $0)!.rotation }, [0, 90])
+    }
+
     func testContentsKeepNestingPagesAndSurviveSaving() throws {
         func node(_ title: String, _ page: Int, _ children: [[String: Any]] = []) -> [String: Any] {
             var node: [String: Any] = [kCGPDFOutlineTitle as String: title, kCGPDFOutlineDestination as String: page]
