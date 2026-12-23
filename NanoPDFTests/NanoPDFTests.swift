@@ -785,6 +785,59 @@ final class NanoPDFTests: XCTestCase {
         XCTAssertNotNil(field.currentEditor(), "Clicking the page count starts typing too")
     }
 
+    func testDockClosesAllWindowsAndAsksAboutChanges() throws {
+        let app = try XCTUnwrap(NSApp.delegate as? AppDelegate)
+        let controller = NSDocumentController.shared
+        func settle() { RunLoop.main.run(until: Date() + 0.4) }
+        func open(_ name: String) throws -> PDFFileDocument {
+            let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString)-\(name).pdf")
+            try makePDF(pages: [[name]]).write(to: url)
+            addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+            let document = try PDFFileDocument(contentsOf: url, ofType: "com.adobe.pdf")
+            controller.addDocument(document)
+            document.makeWindowControllers()
+            document.showWindows()
+            return document
+        }
+        func windows() -> [NSWindow] { NSApp.windows.filter { ($0.isVisible || $0.isMiniaturized) && $0.styleMask.contains(.closable) } }
+        func buttons(_ view: NSView) -> [NSButton] { view.subviews.flatMap { ($0 as? NSButton).map { [$0] } ?? buttons($0) } }
+
+        _ = try open("One")
+        _ = try open("Two")
+        settle()
+        let item = try XCTUnwrap(app.applicationDockMenu(NSApp)?.items.first)
+        XCTAssertEqual(item.title, "Close All Windows")
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))
+        settle()
+        XCTAssertTrue(controller.documents.isEmpty)
+        XCTAssertEqual(windows().map(\.title), [], "not even the recent files window")
+        XCTAssertNil(app.applicationDockMenu(NSApp), "nothing left to close")
+
+        let edited = try open("Edited")
+        edited.updateChangeCount(.changeDone)
+        settle()
+        let window = try XCTUnwrap(edited.windowControllers.first?.window)
+        func answer(_ title: String) throws {
+            app.closeAllWindows(nil)
+            settle()
+            let sheet = try XCTUnwrap(window.attachedSheet, "asks about the changes")
+            let all = buttons(try XCTUnwrap(sheet.contentView))
+            try XCTUnwrap(all.first { $0.title.hasPrefix(title) }, "\(all.map(\.title))").performClick(nil)
+            settle()
+        }
+        try answer("Cancel")
+        XCTAssertEqual(controller.documents, [edited], "Cancel keeps it open")
+        XCTAssertTrue(edited.isDocumentEdited)
+        try answer("Don")
+        XCTAssertTrue(controller.documents.isEmpty)
+        XCTAssertEqual(windows().map(\.title), [])
+
+        try open("Last").close()
+        settle()
+        XCTAssertEqual(windows().count, 1, "closing one PDF the usual way still shows recent files")
+        windows().forEach { $0.close() }
+    }
+
     func testBackReturnsToThePlaceBeforeAJump() throws {
         let (_, model) = try open(makePDF(pages: (1...9).map { ["Page \($0)"] }))
         let controller = ReaderWindowController(model: model)

@@ -4,6 +4,7 @@ import AppKit
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let start = StartWindowController()
     private var quitting = false
+    private var closingAll = false
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         Night.apply()
@@ -30,6 +31,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return .terminateNow
     }
 
+    // MARK: Dock menu
+
+    /// macOS adds the open windows, Hide and Quit by itself.
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        guard !openWindows.isEmpty else { return nil }
+        let menu = NSMenu()
+        menu.addItem(withTitle: "Close All Windows", action: #selector(closeAllWindows(_:)), keyEquivalent: "").target = self
+        return menu
+    }
+
+    private var openWindows: [NSWindow] {
+        NSApp.windows.filter { ($0.isVisible || $0.isMiniaturized) && $0.styleMask.contains(.closable) }
+    }
+
+    /// Asks about unsaved changes first. Cancel keeps that window and the ones not closed yet.
+    @objc func closeAllWindows(_ sender: Any?) {
+        guard !closingAll else { return }
+        closingAll = true
+        let documents = NSDocumentController.shared
+        // Choosing from the Dock leaves the app in the background, where a save prompt could go unseen.
+        if documents.hasEditedDocuments { NSApp.activate() }
+        documents.closeAllDocuments(withDelegate: self, didCloseAllSelector: #selector(documentController(_:didCloseAll:contextInfo:)), contextInfo: nil)
+    }
+
+    @objc private func documentController(_ controller: NSDocumentController, didCloseAll: Bool, contextInfo: UnsafeMutableRawPointer?) {
+        if didCloseAll { openWindows.forEach { $0.close() } }
+        // The last PDF's own check for showing recent files is already waiting, so clear the flag after it.
+        DispatchQueue.main.async { self.closingAll = false }
+    }
+
     /// Opens the download page in the browser. The app itself never goes online.
     @objc func checkForUpdates(_ sender: Any?) {
         NSWorkspace.shared.open(URL(string: "https://github.com/ch2ohch2oh/nanopdf/releases/latest")!)
@@ -43,7 +74,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func documentClosed() {
         DispatchQueue.main.async {
-            if !self.quitting, NSDocumentController.shared.documents.isEmpty { self.start.present() }
+            if !self.quitting, !self.closingAll, NSDocumentController.shared.documents.isEmpty { self.start.present() }
         }
     }
 }
