@@ -77,6 +77,8 @@ final class ReaderModel {
     @ObservationIgnored private var paintTask: Task<Void, Never>?
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var toastTask: Task<Void, Never>?
+    @ObservationIgnored private var toastHovered = false
+    @ObservationIgnored var undoToastTime = Duration.seconds(6)
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var searchStart = 0
 
@@ -504,6 +506,8 @@ final class ReaderModel {
     private var undo: UndoManager? { document?.undoManager }
 
     private func registerUndo(_ name: String, _ work: @escaping @MainActor (ReaderModel) -> Void) {
+        // Every edit and undo passes through here. After one, the toast's Undo would no longer undo what the toast says.
+        if toast?.canUndo == true { toast = nil }
         undo?.registerUndo(withTarget: self) { model in
             MainActor.assumeIsolated {
                 model.closeBubble()
@@ -618,8 +622,19 @@ final class ReaderModel {
 
     func showMessage(_ text: String, canUndo: Bool = false) {
         toast = Toast(text: text, canUndo: canUndo)
+        startToastTimer()
+    }
+
+    /// Undo stays within reach while the pointer is on it. Other messages leave on time, so one never gets stuck under a resting pointer.
+    func toastHovered(_ hovering: Bool) {
+        toastHovered = hovering
+        if toast?.canUndo == true { startToastTimer() }
+    }
+
+    private func startToastTimer() {
         toastTask?.cancel()
-        toastTask = .after(.seconds(canUndo ? 6 : 2.6)) { [weak self] in self?.toast = nil }
+        guard let toast, !(toast.canUndo && toastHovered) else { return }
+        toastTask = .after(toast.canUndo ? undoToastTime : .seconds(2.6)) { [weak self] in self?.toast = nil }
     }
 
     /// Escape closes whatever is on top.

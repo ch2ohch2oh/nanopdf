@@ -245,7 +245,9 @@ struct ToastView: View {
         }
         .padding(.horizontal, 16).padding(.vertical, 8).frame(minHeight: 36)
         .modifier(Floating())
+        .onHover { model.toastHovered($0) }
         .onAppear { AccessibilityNotification.Announcement(toast.text).post() }
+        .onDisappear { model.toastHovered(false) }
     }
 }
 
