@@ -1,0 +1,30 @@
+name: Test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels the run it replaces. Every push to main
+# gets its own group, so each one is tested.
+concurrency:
+  group: test-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    # Keep the runner, Xcode version and test command the same as in release.yml.
+    runs-on: xcode-27
+    timeout-minutes: 15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Test
+        run: |
+          xcodebuild test -project NanoPDF.xcodeproj -scheme NanoPDF \
+            -destination "platform=macOS,arch=$(uname -m)" -derivedDataPath build/test
