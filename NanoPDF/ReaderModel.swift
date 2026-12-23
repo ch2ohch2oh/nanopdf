@@ -383,7 +383,8 @@ final class ReaderModel {
         document?.viewRotation = rotation
         for index in 0..<pageCount { pdf.page(at: index)?.rotation += turn }
         canvas.layoutDocumentView()
-        canvas.setFit(fit ?? .comfortable)
+        // A fit is worked out again for the turned pages. A zoom the reader chose stays as it is.
+        if let fit = canvas.fit { canvas.setFit(fit) }
         jump(toPage: page)
     }
 

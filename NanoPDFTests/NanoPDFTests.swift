@@ -795,6 +795,22 @@ final class NanoPDFTests: XCTestCase {
         XCTAssertEqual((0..<2).map { saved.page(at: $0)!.rotation }, [0, 180])
     }
 
+    func testRotatingKeepsAChosenZoomButRefitsAFit() throws {
+        let (_, model) = try open(makePDF(pages: [["One"], ["Two"]]))
+        model.canvas.zoom(to: 2)
+        model.rotate()
+        XCTAssertEqual(model.zoom, 2, accuracy: 0.001, "a zoom the reader chose stays")
+        XCTAssertNil(model.canvas.fit)
+        model.rotate(clockwise: false)
+        XCTAssertEqual(model.zoom, 2, accuracy: 0.001, "either way")
+
+        model.canvas.setFit(.page)
+        let upright = model.zoom
+        model.rotate()
+        XCTAssertEqual(model.canvas.fit, .page, "the fit stays on")
+        XCTAssertNotEqual(model.zoom, upright, accuracy: 0.001, "and is worked out for the turned page")
+    }
+
     func testRotatingRightThenLeftRestoresPages() throws {
         let (document, model) = try open(makePDF(pages: [["One"], ["Two"]]))
         document.pdf.page(at: 1)!.rotation = 90
