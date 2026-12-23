@@ -980,6 +980,49 @@ final class NanoPDFTests: XCTestCase {
         XCTAssertEqual(reopened.place(for: first)?.page, 3)
     }
 
+    func testPinnedMenuListsPinnedFiles() throws {
+        let suite = "nanopdf-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let folder = FileManager.default.temporaryDirectory.appending(path: suite)
+        for sub in ["a", "b"] {
+            try FileManager.default.createDirectory(at: folder.appending(path: sub), withIntermediateDirectories: true)
+        }
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: folder)
+        }
+        let store = ReadingStore(defaults: defaults)
+        let pinnedMenu = PinnedMenu(store: store)
+        let menu = NSMenu()
+        func titles() -> [String] {
+            pinnedMenu.menuNeedsUpdate(menu)
+            return menu.items.map(\.title)
+        }
+
+        let files = ["a/Notes.pdf", "b/Notes.pdf", "a/Tide.pdf", "a/Other.pdf"].map { folder.appending(path: $0) }
+        for (index, url) in files.enumerated() {
+            try Data().write(to: url)
+            store.save(.init(page: 0, pageCount: 2, date: Date() - Double(index)), for: url)
+        }
+        XCTAssertEqual(titles(), ["No Pinned PDFs"])
+        XCTAssertFalse(menu.items[0].isEnabled)
+
+        for url in files.prefix(3) { store.togglePin(for: url) }
+        XCTAssertEqual(Set(titles()), ["Notes — a", "Notes — b", "Tide"], "only pinned files, same names told apart by folder")
+        XCTAssertTrue(menu.items.allSatisfy { $0.isEnabled && $0.image != nil && $0.representedObject is URL })
+
+        store.togglePin(for: files[2])
+        XCTAssertFalse(titles().contains("Tide"), "unpinning shows the next time it opens")
+    }
+
+    func testPinnedSitsUnderOpenRecent() throws {
+        let file = try XCTUnwrap(NSApp.mainMenu?.items.first { $0.title == "File" }?.submenu)
+        let titles = file.items.map(\.title)
+        let open = try XCTUnwrap(titles.firstIndex(of: "Open…"))
+        XCTAssertEqual(titles[open + 1], "Open Recent")
+        XCTAssertEqual(titles[open + 2], "Pinned")
+    }
+
     func testInfoListsOnlyWhatThePDFSays() throws {
         let (document, model) = try open(makePDF(pages: [["One"], ["Two"]]))
         document.pdf.documentAttributes = [:]
