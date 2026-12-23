@@ -108,7 +108,10 @@ final class ReaderModel {
 
     deinit { observers.forEach(NotificationCenter.default.removeObserver) }
 
-    var showsToolbarTitle: Bool { width >= 600 }
+    /// The space between the sidebar button and the zoom controls, which take less of it in narrow windows.
+    var toolbarTitleWidth: CGFloat { min(260, width / 2 - (compact ? 260 : 280)) }
+    /// Any shorter and the name is cut down to a few meaningless letters.
+    var showsToolbarTitle: Bool { toolbarTitleWidth >= 90 }
     var compact: Bool { width < Theme.toolbarCompactWidth }
 
     // Keep space for the search box and annotation controls, even in the smallest window.
@@ -135,7 +138,8 @@ final class ReaderModel {
     }
 
     /// Shown in the toolbar. The document updates it when the file gets a new name.
-    var fileName: String
+    var fileName: String { didSet { if fileName != oldValue { titleChanged?() } } }
+    @ObservationIgnored var titleChanged: (() -> Void)?
 
     private func load() {
         pageCount = pdf.pageCount

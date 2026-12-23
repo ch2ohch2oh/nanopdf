@@ -706,7 +706,12 @@ final class NanoPDFTests: XCTestCase {
         let toolbar = try XCTUnwrap(window.toolbar)
         let model = try XCTUnwrap((document.windowControllers.first as? ReaderWindowController)?.model)
         model.fileName = "A long document name that needs truncation.pdf"
-        for width in [1080, 520, 600, 720, 520] {
+        func leading() throws -> CGRect {
+            let view = try XCTUnwrap(toolbar.items.first { $0.view != nil }?.view)
+            return view.convert(view.bounds, to: nil)
+        }
+        var start: CGRect?
+        for width in [1080, 900, 520, 600, 720, 756, 520, 1080] {
             window.setContentSize(NSSize(width: width, height: 600))
             window.layoutIfNeeded()
             // AppKit lays out the toolbar again after SwiftUI reports the new content width.
@@ -717,7 +722,17 @@ final class NanoPDFTests: XCTestCase {
             XCTAssertEqual(model.width, CGFloat(width))
             let visible = try XCTUnwrap(toolbar.visibleItems)
             XCTAssertEqual(visible.filter { $0.view != nil }.count, 3, "Toolbar overflow at \(width)")
+            let now = try leading()
+            XCTAssertEqual(now.minX, start?.minX ?? now.minX, accuracy: 1, "The sidebar button moved at \(width)")
+            if start == nil { start = now }
         }
+        XCTAssertEqual(try leading().width, try XCTUnwrap(start).width, accuracy: 1, "The title gets its space back")
+        model.fileName = "A.pdf"
+        RunLoop.main.run(until: Date() + 0.25)
+        let short = try leading().width
+        model.fileName = "A much longer name.pdf"
+        RunLoop.main.run(until: Date() + 0.25)
+        XCTAssertGreaterThan(try leading().width, short + 60, "A new name isn't squeezed into the old one's space")
     }
 
     func testTypingInTheZoomFieldOfTheToolbar() throws {

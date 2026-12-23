@@ -9,7 +9,9 @@ enum Theme {
     static let card = dynamic(light: 1, dark: 0.2)
     static let hover = Color.primary.opacity(0.07)
     static let pressed = Color.primary.opacity(0.12)
-    static let toolbarCompactWidth: CGFloat = 720
+    /// Matches the labels beside it. The usual color would fade in inactive windows and look disabled.
+    static let fieldText = Color.primary.opacity(0.85)
+    static let toolbarCompactWidth: CGFloat = 750
 
     private static func dynamic(light: CGFloat, dark: CGFloat) -> NSColor {
         NSColor(name: nil) { appearance in

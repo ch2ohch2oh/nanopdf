@@ -17,12 +17,13 @@ struct LeadingControls: View {
                 .layoutPriority(1)
             if model.showsToolbarTitle {
                 Text(model.fileName).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
-                    .frame(maxWidth: max(60, min(260, model.width / 2 - 295)), alignment: .leading)
+                    .frame(maxWidth: model.toolbarTitleWidth, alignment: .leading)
                     .padding(.leading, 8)
                     .help(model.fileName)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        // AppKit makes narrower items this wide and centers them, which would nudge the button when the title goes.
+        .frame(minWidth: 36, alignment: .leading)
         .labelStyle(.iconOnly)
         .disabled(model.isLocked)
     }
@@ -57,39 +58,7 @@ struct CenterControls: View {
         HStack(spacing: 2) {
             Button("Zoom out", systemImage: "minus") { model.zoomOut() }.help("Zoom out (⌘−)")
                 .disabled(model.zoom <= Canvas.zoomRange.lowerBound)
-            if !model.compact {
-                ZoomField(model: model)
-            }
-            Menu {
-                ForEach([50, 75, 100, 125, 150, 200, 300, 400], id: \.self) { percent in
-                    Button {
-                        model.canvas.zoom(to: CGFloat(percent) / 100)
-                        model.focusPage()
-                    } label: {
-                        if model.fit == nil && model.zoomText == "\(percent)%" {
-                            Label("\(percent)%", systemImage: "checkmark")
-                        } else {
-                            Text("\(percent)%")
-                        }
-                    }
-                }
-                Divider()
-                Button("Comfortable Size") { model.canvas.setFit(.comfortable) }
-                Button("Fit to Width") { model.canvas.setFit(.width) }
-                Button("Fit Whole Page") { model.canvas.setFit(.page) }
-            } label: {
-                HStack(spacing: 2) {
-                    if model.compact { Text(model.zoomText).monospacedDigit() }
-                    Image(systemName: "chevron.down").font(.caption2.bold())
-                }
-                .frame(width: model.compact ? 56 : 16, height: 26)
-                .contentShape(Rectangle())
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .accessibilityLabel("Zoom presets")
-            .help("Zoom presets and page fitting")
+            ZoomControl(model: model)
             Button("Zoom in", systemImage: "plus") { model.zoomIn() }.help("Zoom in (⌘+)")
                 .disabled(model.zoom >= Canvas.zoomRange.upperBound)
             if !model.compact {
@@ -106,23 +75,76 @@ struct CenterControls: View {
     }
 }
 
-/// Looks like a label until the pointer is over it or it's being typed in.
-private struct ZoomField: View {
+/// The zoom level and its presets, as one control. Narrow windows leave out typing a level.
+private struct ZoomControl: View {
     let model: ReaderModel
-    @State private var text = ""
     @State private var hovering = false
     @FocusState private var focused: Bool
+
+    var body: some View {
+        if model.compact {
+            presets(width: 64) {
+                HStack(spacing: 4) {
+                    Text(model.zoomText).font(.body).monospacedDigit()
+                    chevron
+                }
+            }
+        } else {
+            HStack(spacing: 0) {
+                ZoomField(model: model, focused: $focused)
+                presets(width: 24) { chevron }
+            }
+            .background(RoundedRectangle(cornerRadius: 7).fill(hovering && !focused ? Theme.hover : .clear))
+            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.accentColor, lineWidth: focused ? 2 : 0).allowsHitTesting(false))
+            .onHover { hovering = $0 }
+        }
+    }
+
+    private var chevron: some View { Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)) }
+
+    private func presets(width: CGFloat, @ViewBuilder label: () -> some View) -> some View {
+        Menu {
+            choice("Comfortable Size", isOn: model.fit == .comfortable) { model.canvas.setFit(.comfortable) }
+            choice("Fit to Width", isOn: model.fit == .width) { model.canvas.setFit(.width) }
+            choice("Fit Whole Page", isOn: model.fit == .page) { model.canvas.setFit(.page) }
+            Divider()
+            ForEach([50, 75, 100, 125, 150, 200, 300, 400], id: \.self) { percent in
+                choice("\(percent)%", isOn: model.fit == nil && model.zoomText == "\(percent)%") { model.canvas.zoom(to: CGFloat(percent) / 100) }
+            }
+        } label: {
+            label()
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .buttonStyle(FlatButtonStyle(width: width))
+        .fixedSize()
+        .accessibilityLabel("Zoom presets")
+        .accessibilityValue(model.zoomText)
+        .help("Zoom presets and page fitting")
+    }
+
+    private func choice(_ title: String, isOn: Bool, _ choose: @escaping () -> Void) -> some View {
+        Toggle(title, isOn: Binding(get: { isOn }, set: { _ in
+            choose()
+            model.focusPage()
+        }))
+    }
+}
+
+/// Looks like a label until it's being typed in.
+private struct ZoomField: View {
+    let model: ReaderModel
+    @FocusState.Binding var focused: Bool
+    @State private var text = ""
 
     var body: some View {
         TextField("Zoom", text: $text)
             .textFieldStyle(.plain)
             .multilineTextAlignment(.center)
             .monospacedDigit()
-            .frame(width: 46, height: 26)
-            .background(RoundedRectangle(cornerRadius: 6).fill(hovering && !focused ? Theme.hover : .clear))
-            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.accentColor, lineWidth: focused ? 2 : 0))
+            .foregroundStyle(Theme.fieldText)
+            .frame(width: 46, height: 30)
             .focused($focused)
-            .onHover { hovering = $0 }
             .help("Type a zoom level")
             .accessibilityLabel("Zoom")
             .onSubmit {
@@ -157,6 +179,7 @@ private struct PageField: View {
                 .textFieldStyle(.plain)
                 .multilineTextAlignment(.center)
                 .monospacedDigit()
+                .foregroundStyle(Theme.fieldText)
                 .frame(width: max(30, CGFloat(String(model.pageCount).count) * 9 + 12), height: 26)
                 .overlay(RoundedRectangle(cornerRadius: 6)
                     .strokeBorder(focused ? Color.accentColor : Color.primary.opacity(0.28), lineWidth: focused ? 2 : 1))
@@ -220,10 +243,9 @@ struct TrailingControls: View {
                 Divider()
                 Button("PDF Info…", action: showInfo)
             } label: {
-                Image(systemName: "ellipsis.circle").font(.system(size: 14))
-                    .frame(width: 30, height: 30).contentShape(Rectangle())
+                Image(systemName: "ellipsis.circle")
             }
-            .menuStyle(.borderlessButton)
+            .menuStyle(.button)
             .menuIndicator(.hidden)
             .fixedSize()
             .accessibilityLabel("More options")

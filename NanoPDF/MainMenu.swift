@@ -70,6 +70,7 @@ enum MainMenu {
             .separator(),
             item("Zoom In", #selector(ReaderWindowController.zoomIn(_:)), "+"),
             item("Zoom Out", #selector(ReaderWindowController.zoomOut(_:)), "-"),
+            item("Actual Size", #selector(ReaderWindowController.actualSize(_:)), "1"),
             item("Comfortable Size", #selector(ReaderWindowController.comfortableSize(_:)), "0"),
             item("Fit to Width", #selector(ReaderWindowController.fitWidth(_:)), "9"),
             item("Fit Whole Page", #selector(ReaderWindowController.fitPage(_:)), "8"),
