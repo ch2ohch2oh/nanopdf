@@ -14,12 +14,6 @@ final class ReaderModel {
         var isWriting = false
     }
 
-    /// Where the reader was before a jump.
-    struct Origin {
-        var page: Int
-        var place: PDFDestination
-    }
-
     struct Toast: Equatable {
         var text: String
         var canUndo = false
@@ -65,7 +59,6 @@ final class ReaderModel {
     /// A sticky note that's on the page but has no text yet. It goes away again if it stays empty.
     @ObservationIgnored private var pendingNote: Mark?
     @ObservationIgnored var typingInForm = false
-    private(set) var origin: Origin?
     private var notesByPage: [Int: [Note]] = [:]
     @ObservationIgnored private var notesLoaded = false
     private(set) var toast: Toast?
@@ -84,7 +77,6 @@ final class ReaderModel {
     @ObservationIgnored private var paintTask: Task<Void, Never>?
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var toastTask: Task<Void, Never>?
-    @ObservationIgnored private var originTask: Task<Void, Never>?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var searchStart = 0
 
@@ -158,7 +150,6 @@ final class ReaderModel {
         pendingNote = nil
         typingInForm = false
         closeSearch()
-        dismissBack()
         toast = nil
         picked = nil
         let page = pageIndex, point = canvas.currentDestination?.point
@@ -238,52 +229,13 @@ final class ReaderModel {
 
     func go(toPage index: Int) {
         guard let page = pdf.page(at: index) else { return }
-        offerBack()
-        show(page, at: index)
-    }
-
-    private func jump(toPage index: Int) {
-        if let page = pdf.page(at: index) { show(page, at: index) }
-    }
-
-    private func show(_ page: PDFPage, at index: Int) {
         canvas.finishOpening()
         canvas.go(to: page)
         pick(page: index, chapter: nil)
     }
 
-    // MARK: Going back after a jump
-
-    func offerBack(to earlier: Origin? = nil) {
-        // Keep the first place if the reader is hopping around.
-        if origin == nil {
-            guard let place = earlier ?? currentOrigin else { return }
-            origin = place
-        }
-        originTask?.cancel()
-        originTask = .after(.seconds(12)) { [weak self] in self?.origin = nil }
-    }
-
-    var currentOrigin: Origin? {
-        canvas.currentDestination.map { Origin(page: pageIndex, place: $0) }
-    }
-
-    func goBack() {
-        guard let origin else { return }
-        canvas.finishOpening()
-        canvas.go(to: origin.place)
-        pick(page: origin.page, chapter: nil)
-        dismissBack()
-    }
-
-    func dismissBack() {
-        originTask?.cancel()
-        origin = nil
-    }
-
     func go(to chapter: Chapter) {
         guard let page = pdf.page(at: chapter.page) else { return }
-        offerBack()
         scroll(to: chapter.top.map { $0 + 12 }, on: page)
         pick(page: chapter.page, chapter: chapter.id)
     }
@@ -373,7 +325,7 @@ final class ReaderModel {
         twoPages.toggle()
         canvas.displayMode = twoPages ? .twoUpContinuous : .singlePageContinuous
         canvas.setFit(fit ?? .comfortable)
-        jump(toPage: page)
+        go(toPage: page)
     }
 
     /// Turns every page a quarter turn, for viewing only. Left is three turns right, so angles stay positive.
@@ -385,7 +337,7 @@ final class ReaderModel {
         canvas.layoutDocumentView()
         // A fit is worked out again for the turned pages. A zoom the reader chose stays as it is.
         if let fit = canvas.fit { canvas.setFit(fit) }
-        jump(toPage: page)
+        go(toPage: page)
     }
 
     // MARK: Annotations
@@ -627,7 +579,6 @@ final class ReaderModel {
     }
 
     func go(to note: Note) {
-        offerBack()
         scroll(to: note.mark.annotation.bounds.maxY + 110, on: note.mark.page)
         pick(page: note.page, chapter: nil)
         // Scrolling closes the bubble, so open it once the view has settled.
@@ -762,7 +713,6 @@ final class ReaderModel {
     private func goToMatch(_ index: Int) {
         matchIndex = index
         picked = nil
-        offerBack()
         canvas.finishOpening()
         paintMatches()
         canvas.go(to: matches[index])

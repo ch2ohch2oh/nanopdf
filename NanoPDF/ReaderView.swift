@@ -34,9 +34,6 @@ struct ReaderView: View {
                 }
                 .overlay(alignment: .topTrailing) { if model.searchOpen { SearchBox(model: model).padding(10) } }
                 .overlay(alignment: .bottom) { if let toast = model.toast { ToastView(model: model, toast: toast).padding(20) } }
-                .overlay(alignment: .bottomLeading) {
-                    if let origin = model.origin, origin.page != model.pageIndex { BackButton(model: model, origin: origin).padding(14) }
-                }
                 .clipped()
             }
         }
@@ -235,26 +232,6 @@ struct SelectionBubble: View {
     }
 }
 
-/// Offers the way back after following a link or jumping to a section.
-struct BackButton: View {
-    let model: ReaderModel
-    let origin: ReaderModel.Origin
-
-    var body: some View {
-        HStack(spacing: 2) {
-            Button { model.goBack() } label: {
-                Label("Back to page \(origin.page + 1)", systemImage: "arrow.uturn.backward").padding(.leading, 12).frame(height: 34)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            Button("Dismiss", systemImage: "xmark") { model.dismissBack() }
-                .labelStyle(.iconOnly).buttonStyle(FlatButtonStyle(width: 28)).font(.caption).help("Dismiss")
-        }
-        .padding(.trailing, 3)
-        .modifier(Floating())
-    }
-}
-
 struct ToastView: View {
     let model: ReaderModel
     let toast: ReaderModel.Toast
@@ -266,7 +243,7 @@ struct ToastView: View {
                 Button("Undo") { model.undoLast() }.buttonStyle(.plain).fontWeight(.medium).foregroundStyle(Color.accentColor)
             }
         }
-        .padding(.horizontal, 16).frame(height: 36)
+        .padding(.horizontal, 16).padding(.vertical, 8).frame(minHeight: 36)
         .modifier(Floating())
         .onAppear { AccessibilityNotification.Announcement(toast.text).post() }
     }

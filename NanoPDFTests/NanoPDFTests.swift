@@ -764,16 +764,29 @@ final class NanoPDFTests: XCTestCase {
         XCTAssertTrue((window.firstResponder as? NSView)?.isDescendant(of: model.canvas) == true)
     }
 
-    func testJumpOffersTheWayBack() throws {
+    func testBackReturnsToThePlaceBeforeAJump() throws {
         let (_, model) = try open(makePDF(pages: (1...9).map { ["Page \($0)"] }))
-        model.go(toPage: 2); model.dismissBack()
-        model.go(toPage: 6)
-        XCTAssertEqual(model.origin?.page, 2)
-        model.go(toPage: 8)
-        XCTAssertEqual(model.origin?.page, 2, "hopping around keeps the first place")
-        model.goBack()
-        XCTAssertEqual(model.pageIndex, 2)
-        XCTAssertNil(model.origin)
+        let controller = ReaderWindowController(model: model)
+        let window = try XCTUnwrap(controller.window)
+        window.orderFront(nil)
+        defer { window.close() }
+        func settle() { RunLoop.main.run(until: Date() + 0.1) }
+        let canvas = model.canvas
+        let link = PDFActionGoTo(destination: PDFDestination(page: model.pdf.page(at: 6)!, at: CGPoint(x: 0, y: 700)))
+        let match = try XCTUnwrap(model.pdf.findString("Page 8", withOptions: []).first)
+        settle()
+        for (name, jump) in [("page", { model.go(toPage: 5) }), ("link", { canvas.perform(link) }), ("match", { canvas.go(to: match) })] {
+            canvas.go(to: PDFDestination(page: model.pdf.page(at: 2)!, at: CGPoint(x: 0, y: 500)))
+            settle()
+            let place = canvas.scrollOrigin
+            jump()
+            settle()
+            XCTAssertGreaterThan(model.pageIndex, 3, name)
+            controller.goBackInHistory(nil)
+            settle()
+            XCTAssertEqual(model.pageIndex, 2, name)
+            XCTAssertEqual(canvas.scrollOrigin.y, place.y, accuracy: 1, name)
+        }
     }
 
     func testRotatingTheViewIsNotSaved() throws {
@@ -886,7 +899,6 @@ final class NanoPDFTests: XCTestCase {
     func testClosingARunningSearchStaysOnThePage() throws {
         let (document, model) = try open(makePDF(pages: (0..<400).map { _ in Array(repeating: "banana", count: 25) }))
         model.go(toPage: 390)
-        model.dismissBack()
         model.openSearch()
         model.query = "banana"
         let deadline = Date() + 10
@@ -895,7 +907,6 @@ final class NanoPDFTests: XCTestCase {
         XCTAssertNil(model.matchIndex, "only earlier pages have matched so far")
         model.closeSearch()
         XCTAssertEqual(model.pageIndex, 390)
-        XCTAssertNil(model.origin)
     }
 
     func testLockedPDFOpensWithTheRightPasswordAndStaysReadOnly() throws {

@@ -18,7 +18,7 @@ final class Canvas: PDFView {
     }
     private var downPoint = CGPoint.zero
     private var awaitingMouseUp = false
-    private var downOrigin: ReaderModel.Origin?
+    private var downPage: Int?
     private var notePlace: (point: CGPoint, page: PDFPage)?
     private var scrollObserver: NSObjectProtocol?
 
@@ -338,7 +338,7 @@ final class Canvas: PDFView {
         finishOpening()
         downPoint = convert(event.locationInWindow, from: nil)
         awaitingMouseUp = true
-        downOrigin = model?.currentOrigin
+        downPage = model?.pageIndex
         model?.closeBubble()
         // Handle sticky notes ourselves. PDFKit would open its own pop-up, which skips undo.
         if let page = page(for: downPoint, nearest: false), let mark = Mark.at(convert(downPoint, to: page), on: page), mark.isSticky {
@@ -361,15 +361,15 @@ final class Canvas: PDFView {
         awaitingMouseUp = false
         let up = convert(event.locationInWindow, from: nil)
         let moved = hypot(up.x - downPoint.x, up.y - downPoint.y) > 3
-        let click = downPoint, before = downOrigin
+        let click = downPoint, before = downPage
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
+            // After following a link to another page, the click isn't meant for anything on that page.
+            let landed = self.currentPage.flatMap { self.document?.index(for: $0) }
+            let followedLink = before != nil && landed != nil && landed != before
             if let selection = self.selectedText {
                 self.model?.selected(selection)
-            } else if !moved, let before, let page = self.currentPage, let pdf = self.document, pdf.index(for: page) != before.page {
-                // The click followed a link inside the PDF.
-                self.model?.offerBack(to: before)
-            } else if !moved, let page = self.page(for: click, nearest: false),
+            } else if !moved, !followedLink, let page = self.page(for: click, nearest: false),
                       let mark = Mark.at(self.convert(click, to: page), on: page) {
                 self.model?.clicked(mark)
             }
