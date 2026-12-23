@@ -108,6 +108,9 @@ final class ReaderWindowController: NSWindowController, NSToolbarDelegate, NSMen
     @objc func findNext(_ sender: Any?) { model.step(1) }
     @objc func findPrevious(_ sender: Any?) { model.step(-1) }
     @objc func toggleContents(_ sender: Any?) { model.panelOpen.toggle() }
+    @objc func showContents(_ sender: Any?) { model.show(.contents) }
+    @objc func showPages(_ sender: Any?) { model.show(.pages) }
+    @objc func showNotes(_ sender: Any?) { model.show(.notes) }
     @objc func zoomIn(_ sender: Any?) { model.zoomIn() }
     @objc func zoomOut(_ sender: Any?) { model.zoomOut() }
     @objc func comfortableSize(_ sender: Any?) { model.canvas.setFit(.comfortable) }
@@ -131,6 +134,9 @@ final class ReaderWindowController: NSWindowController, NSToolbarDelegate, NSMen
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
         case #selector(toggleContents(_:)): item.title = model.panelOpen ? "Hide Sidebar" : "Show Sidebar"
+        case #selector(showContents(_:)): item.state = model.panelOpen && model.panel == .contents ? .on : .off
+        case #selector(showPages(_:)): item.state = model.panelOpen && model.panel == .pages ? .on : .off
+        case #selector(showNotes(_:)): item.state = model.panelOpen && model.panel == .notes ? .on : .off
         case #selector(toggleTwoPages(_:)): item.state = model.twoPages ? .on : .off
         case #selector(toggleNight(_:)):
             item.state = Night.shared.isOn ? .on : .off

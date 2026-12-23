@@ -64,6 +64,9 @@ enum MainMenu {
 
         _ = menu("View", [
             item("Show Sidebar", #selector(ReaderWindowController.toggleContents(_:)), "s", [.command, .option]),
+            item("Contents", #selector(ReaderWindowController.showContents(_:)), "1", [.command, .option]),
+            item("Pages", #selector(ReaderWindowController.showPages(_:)), "2", [.command, .option]),
+            item("Notes", #selector(ReaderWindowController.showNotes(_:)), "3", [.command, .option]),
             .separator(),
             item("Zoom In", #selector(ReaderWindowController.zoomIn(_:)), "+"),
             item("Zoom Out", #selector(ReaderWindowController.zoomOut(_:)), "-"),
