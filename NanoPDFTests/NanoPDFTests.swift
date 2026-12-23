@@ -789,6 +789,56 @@ final class NanoPDFTests: XCTestCase {
         }
     }
 
+    func testUndoToastWaitsForThePointer() throws {
+        let (_, model) = try open(makePDF(pages: [["One"]]))
+        model.undoToastTime = .milliseconds(100)
+        func wait(_ seconds: Double) { RunLoop.main.run(until: Date() + seconds) }
+
+        model.showMessage("Note removed", canUndo: true)
+        model.toastHovered(true)
+        wait(0.4)
+        XCTAssertNotNil(model.toast, "stays while the pointer is on it")
+        model.showMessage("Annotation removed", canUndo: true)
+        wait(0.4)
+        XCTAssertEqual(model.toast?.text, "Annotation removed", "a newer one under the same pointer stays too")
+        model.toastHovered(false)
+        XCTAssertNotNil(model.toast, "leaving starts the time again")
+        wait(0.4)
+        XCTAssertNil(model.toast)
+
+        model.showMessage("Copied")
+        model.toastHovered(true)
+        wait(3)
+        XCTAssertNil(model.toast, "a message without Undo leaves on time")
+    }
+
+    func testUndoToastOnlyUndoesWhatItSays() throws {
+        let (document, model) = try open(makePDF(pages: [["One line of text"]]))
+        let (undo, step) = try steps(document)
+        let page = document.pdf.page(at: 0)!
+        func highlight(at start: Int) {
+            model.canvas.setCurrentSelection(page.selection(for: NSRange(location: start, length: 3)), animate: false)
+            model.choose(Ink.all[0])
+        }
+        func remove() { model.clicked(marks(in: document.pdf)[0]); model.removeBubbleMark() }
+
+        step { highlight(at: 0) }
+        step { remove() }
+        XCTAssertEqual(model.toast?.canUndo, true)
+        undo.undo()
+        XCTAssertEqual(marks(in: document.pdf).count, 1)
+        XCTAssertNil(model.toast, "already undone")
+
+        step { remove() }
+        step { highlight(at: 9) }
+        XCTAssertNil(model.toast, "Undo would now take away the new highlight")
+
+        step { remove() }
+        model.undoLast()
+        XCTAssertEqual(marks(in: document.pdf).count, 1)
+        XCTAssertNil(model.toast)
+    }
+
     func testRotatingTheViewIsNotSaved() throws {
         let (document, model) = try open(makePDF(pages: [["One"], ["Two"]]))
         document.pdf.page(at: 1)!.rotation = 180
