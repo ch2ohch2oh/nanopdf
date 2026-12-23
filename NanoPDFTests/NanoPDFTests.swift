@@ -504,24 +504,6 @@ final class NanoPDFTests: XCTestCase {
         document.close()
     }
 
-    func testZoomCanBeTyped() throws {
-        let (document, model) = try open(makePDF(pages: [["Words"]]))
-        for (text, percent) in [("150", 150), ("75%", 75), (" 200 % ", 200), ("62.5", 63), ("5", 20), ("9999", 600)] {
-            model.zoom(toText: text)
-            XCTAssertEqual(model.zoomText, "\(percent)%", "typed \(text)")
-        }
-        XCTAssertEqual(model.toast?.text, "Zoom limited to 600%")
-        for text in ["", "%", "abc", "-50", "0", "1e3", "1.2.3", "inf", "1%50", "1 50", "50%%"] {
-            model.zoom(toText: text)
-            XCTAssertEqual(model.zoomText, "600%", "typed \(text)")
-            XCTAssertEqual(model.toast?.text, "Enter a zoom from 20% to 600%")
-        }
-        model.canvas.setFit(.width)
-        model.zoom(toText: model.zoomText)
-        XCTAssertEqual(model.fit, .width, "pressing Return without a change keeps the fit")
-        _ = document
-    }
-
     func testCommandScrollZoomsAroundThePointer() throws {
         let document = PDFFileDocument()
         try document.read(from: makePDF(pages: (1...9).map { ["Page \($0)"] }), ofType: "com.adobe.pdf")
@@ -706,7 +688,12 @@ final class NanoPDFTests: XCTestCase {
         let toolbar = try XCTUnwrap(window.toolbar)
         let model = try XCTUnwrap((document.windowControllers.first as? ReaderWindowController)?.model)
         model.fileName = "A long document name that needs truncation.pdf"
-        for width in [1080, 520, 600, 720, 520] {
+        func leading() throws -> CGRect {
+            let view = try XCTUnwrap(toolbar.items.first { $0.view != nil }?.view)
+            return view.convert(view.bounds, to: nil)
+        }
+        var start: CGRect?
+        for width in [1080, 900, 520, 600, 720, 756, 520, 1080] {
             window.setContentSize(NSSize(width: width, height: 600))
             window.layoutIfNeeded()
             // AppKit lays out the toolbar again after SwiftUI reports the new content width.
@@ -717,12 +704,22 @@ final class NanoPDFTests: XCTestCase {
             XCTAssertEqual(model.width, CGFloat(width))
             let visible = try XCTUnwrap(toolbar.visibleItems)
             XCTAssertEqual(visible.filter { $0.view != nil }.count, 3, "Toolbar overflow at \(width)")
+            let now = try leading()
+            XCTAssertEqual(now.minX, start?.minX ?? now.minX, accuracy: 1, "The sidebar button moved at \(width)")
+            if start == nil { start = now }
         }
+        XCTAssertEqual(try leading().width, try XCTUnwrap(start).width, accuracy: 1, "The title gets its space back")
+        model.fileName = "A.pdf"
+        RunLoop.main.run(until: Date() + 0.25)
+        let short = try leading().width
+        model.fileName = "A much longer name.pdf"
+        RunLoop.main.run(until: Date() + 0.25)
+        XCTAssertGreaterThan(try leading().width, short + 60, "A new name isn't squeezed into the old one's space")
     }
 
-    func testTypingInTheZoomFieldOfTheToolbar() throws {
+    func testTypingInThePageFieldOfTheToolbar() throws {
         let document = PDFFileDocument()
-        try document.read(from: makePDF(pages: [["Words"]]), ofType: "com.adobe.pdf")
+        try document.read(from: makePDF(pages: (1...9).map { ["Page \($0)"] }), ofType: "com.adobe.pdf")
         document.makeWindowControllers()
         defer { document.close() }
         let model = try XCTUnwrap((document.windowControllers.first as? ReaderWindowController)?.model)
@@ -732,10 +729,8 @@ final class NanoPDFTests: XCTestCase {
         func fields(_ view: NSView) -> [NSTextField] { view.subviews.flatMap { ($0 as? NSTextField).map { [$0] } ?? fields($0) } }
         window.layoutIfNeeded()
         settle()
-        model.canvas.zoom(to: 1.25)
-        settle()
         let frame = try XCTUnwrap(window.contentView?.superview)
-        let field = try XCTUnwrap(fields(frame).first { $0.isEditable && $0.stringValue == "125%" })
+        let field = try XCTUnwrap(fields(frame).first { $0.isEditable && $0.stringValue == "1" })
 
         func type(_ text: String, then command: Selector) throws {
             XCTAssertTrue(window.makeFirstResponder(field))
@@ -746,22 +741,48 @@ final class NanoPDFTests: XCTestCase {
             settle()
             if let folder = ProcessInfo.processInfo.environment["NANOPDF_SAMPLES"], let image = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) {
                 frame.cacheDisplay(in: frame.bounds, to: image)
-                try image.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: folder).appending(path: "zoom-\(text).png"))
+                try image.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: folder).appending(path: "page-\(text).png"))
             }
             editor.doCommand(by: command)
             settle()
         }
-        try type("180", then: #selector(NSResponder.insertNewline(_:)))
-        XCTAssertEqual(model.zoomText, "180%")
-        XCTAssertEqual(field.stringValue, "180%")
+        try type("4", then: #selector(NSResponder.insertNewline(_:)))
+        XCTAssertEqual(model.pageIndex, 3)
+        XCTAssertEqual(field.stringValue, "4")
         let responder = try XCTUnwrap(window.firstResponder as? NSView, "\(String(describing: window.firstResponder))")
         XCTAssertTrue(responder.isDescendant(of: model.canvas), "the arrow keys scroll again, not \(responder)")
-        try type("90", then: #selector(NSResponder.cancelOperation(_:)))
-        XCTAssertEqual(model.zoomText, "180%", "Esc leaves the zoom alone")
-        XCTAssertEqual(field.stringValue, "180%")
+        try type("7", then: #selector(NSResponder.cancelOperation(_:)))
+        XCTAssertEqual(model.pageIndex, 3, "Esc stays on the page")
+        XCTAssertEqual(field.stringValue, "4")
         try type("huge", then: #selector(NSResponder.insertNewline(_:)))
-        XCTAssertEqual(field.stringValue, "180%")
+        XCTAssertEqual(field.stringValue, "4")
         XCTAssertTrue((window.firstResponder as? NSView)?.isDescendant(of: model.canvas) == true)
+        for _ in 0..<2 {
+            (window.windowController as? ReaderWindowController)?.goToPage(nil)
+            settle()
+            let editor = try XCTUnwrap(field.currentEditor(), "Go to Page starts typing, each time")
+            editor.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+            settle()
+            XCTAssertNil(field.currentEditor())
+        }
+
+        window.makeKeyAndOrderFront(nil)
+        settle()
+        let box = try XCTUnwrap(window.toolbar?.items.first { $0.view.map(field.isDescendant) == true }?.view)
+        let bounds = box.convert(box.bounds, to: nil)
+        func click(_ x: CGFloat) throws {
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                window.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(with: type, location: NSPoint(x: x, y: bounds.midY), modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)))
+            }
+            settle()
+        }
+        let zoom = model.zoom
+        try click(bounds.minX + 85)
+        XCTAssertGreaterThan(model.zoom, zoom, "The zoom button takes the click")
+        XCTAssertNil(field.currentEditor())
+        try click(bounds.maxX - 12)
+        XCTAssertNotNil(field.currentEditor(), "Clicking the page count starts typing too")
     }
 
     func testBackReturnsToThePlaceBeforeAJump() throws {
@@ -971,14 +992,18 @@ final class NanoPDFTests: XCTestCase {
     func testFitSettings() throws {
         let (_, model) = try open(makePDF(pages: [["One"], ["Two"]]))
         XCTAssertEqual(model.zoom, 1.25, accuracy: 0.01)
-        model.toggleFit()
+        model.canvas.setFit(.width)
         XCTAssertEqual(model.fit, .width)
         XCTAssertGreaterThan(model.zoom, 1.35)
-        model.toggleFit()
+        model.canvas.setFit(.page)
         XCTAssertEqual(model.fit, .page)
         XCTAssertLessThan(model.zoom * 792, 700)
         model.zoomIn()
         XCTAssertNil(model.fit)
+        for _ in 0..<70 { model.zoomIn() }
+        XCTAssertEqual(model.zoomText, "600%")
+        for _ in 0..<70 { model.zoomOut() }
+        XCTAssertEqual(model.zoomText, "20%")
     }
 
     func testSearchFindsEveryMatchAndStepsAround() async throws {

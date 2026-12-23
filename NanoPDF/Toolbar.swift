@@ -1,11 +1,5 @@
 import SwiftUI
 
-private struct Separator: View {
-    var body: some View {
-        Rectangle().fill(Color.primary.opacity(0.13)).frame(width: 1, height: 18).padding(.horizontal, 6)
-    }
-}
-
 struct LeadingControls: View {
     let model: ReaderModel
 
@@ -17,12 +11,13 @@ struct LeadingControls: View {
                 .layoutPriority(1)
             if model.showsToolbarTitle {
                 Text(model.fileName).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
-                    .frame(maxWidth: max(60, min(260, model.width / 2 - 295)), alignment: .leading)
+                    .frame(maxWidth: model.toolbarTitleWidth, alignment: .leading)
                     .padding(.leading, 8)
                     .help(model.fileName)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        // AppKit makes narrower items this wide and centers them, which would nudge the button when the title goes.
+        .frame(minWidth: 36, alignment: .leading)
         .labelStyle(.iconOnly)
         .disabled(model.isLocked)
     }
@@ -54,50 +49,9 @@ struct CenterControls: View {
     let model: ReaderModel
 
     var body: some View {
-        HStack(spacing: 2) {
-            Button("Zoom out", systemImage: "minus") { model.zoomOut() }.help("Zoom out (⌘−)")
-                .disabled(model.zoom <= Canvas.zoomRange.lowerBound)
-            if !model.compact {
-                ZoomField(model: model)
-            }
-            Menu {
-                ForEach([50, 75, 100, 125, 150, 200, 300, 400], id: \.self) { percent in
-                    Button {
-                        model.canvas.zoom(to: CGFloat(percent) / 100)
-                        model.focusPage()
-                    } label: {
-                        if model.fit == nil && model.zoomText == "\(percent)%" {
-                            Label("\(percent)%", systemImage: "checkmark")
-                        } else {
-                            Text("\(percent)%")
-                        }
-                    }
-                }
-                Divider()
-                Button("Comfortable Size") { model.canvas.setFit(.comfortable) }
-                Button("Fit to Width") { model.canvas.setFit(.width) }
-                Button("Fit Whole Page") { model.canvas.setFit(.page) }
-            } label: {
-                HStack(spacing: 2) {
-                    if model.compact { Text(model.zoomText).monospacedDigit() }
-                    Image(systemName: "chevron.down").font(.caption2.bold())
-                }
-                .frame(width: model.compact ? 56 : 16, height: 26)
-                .contentShape(Rectangle())
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .accessibilityLabel("Zoom presets")
-            .help("Zoom presets and page fitting")
-            Button("Zoom in", systemImage: "plus") { model.zoomIn() }.help("Zoom in (⌘+)")
-                .disabled(model.zoom >= Canvas.zoomRange.upperBound)
-            if !model.compact {
-                Button(model.fit == .width ? "Fit whole page" : "Fit to width",
-                       systemImage: model.fit == .width ? "arrow.up.and.down.square" : "arrow.left.and.right.square") { model.toggleFit() }
-                    .help(model.fit == .width ? "Fit whole page (⌘8)" : "Fit to width (⌘9)")
-            }
-            Separator()
+        HStack(spacing: 7) {
+            ZoomControl(model: model)
+            Rectangle().fill(Color.primary.opacity(0.15)).frame(width: 1, height: 16)
             PageField(model: model)
         }
         .labelStyle(.iconOnly)
@@ -106,69 +60,93 @@ struct CenterControls: View {
     }
 }
 
-/// Looks like a label until the pointer is over it or it's being typed in.
-private struct ZoomField: View {
+/// Zoom out, the level and zoom in. The level opens a menu of fits and presets.
+private struct ZoomControl: View {
     let model: ReaderModel
-    @State private var text = ""
-    @State private var hovering = false
-    @FocusState private var focused: Bool
 
     var body: some View {
-        TextField("Zoom", text: $text)
-            .textFieldStyle(.plain)
-            .multilineTextAlignment(.center)
-            .monospacedDigit()
-            .frame(width: 46, height: 26)
-            .background(RoundedRectangle(cornerRadius: 6).fill(hovering && !focused ? Theme.hover : .clear))
-            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.accentColor, lineWidth: focused ? 2 : 0))
-            .focused($focused)
-            .onHover { hovering = $0 }
-            .help("Type a zoom level")
-            .accessibilityLabel("Zoom")
-            .onSubmit {
-                model.zoom(toText: text)
-                finish()
-            }
-            .onExitCommand { finish() }
-            .onChange(of: model.zoomText, initial: true) { if !focused { text = model.zoomText } }
-            .onChange(of: focused) {
-                if focused {
-                    NSText.selectAllInFocusedField()
-                } else {
-                    text = model.zoomText
+        HStack(spacing: 0) {
+            Button("Zoom out", systemImage: "minus") { model.zoomOut() }.help("Zoom out (⌘−)")
+                .disabled(model.zoom <= Canvas.zoomRange.lowerBound)
+            Menu {
+                choice("Comfortable Size", isOn: model.fit == .comfortable) { model.canvas.setFit(.comfortable) }
+                choice("Fit to Width", isOn: model.fit == .width) { model.canvas.setFit(.width) }
+                choice("Fit Whole Page", isOn: model.fit == .page) { model.canvas.setFit(.page) }
+                Divider()
+                ForEach([50, 75, 100, 125, 150, 200, 300, 400], id: \.self) { percent in
+                    choice("\(percent)%", isOn: model.fit == nil && model.zoomText == "\(percent)%") { model.canvas.zoom(to: CGFloat(percent) / 100) }
                 }
+            } label: {
+                Text(model.zoomText).font(.body).monospacedDigit()
             }
+            .menuStyle(.button)
+            .menuIndicator(.hidden)
+            .buttonStyle(FlatButtonStyle(width: 46))
+            .fixedSize()
+            .accessibilityLabel("Zoom")
+            .accessibilityValue(model.zoomText)
+            .help("Choose a zoom level or fit the page")
+            Button("Zoom in", systemImage: "plus") { model.zoomIn() }.help("Zoom in (⌘+)")
+                .disabled(model.zoom >= Canvas.zoomRange.upperBound)
+        }
+        .imageScale(.small)
+        .buttonStyle(FlatButtonStyle(width: 26))
     }
 
-    private func finish() {
-        text = model.zoomText
-        model.focusPage()
+    private func choice(_ title: String, isOn: Bool, _ choose: @escaping () -> Void) -> some View {
+        Toggle(title, isOn: Binding(get: { isOn }, set: { _ in
+            choose()
+            model.focusPage()
+        }))
     }
 }
 
+/// The page and the page count in one box. Clicking anywhere in it starts typing a page.
 private struct PageField: View {
     let model: ReaderModel
     @State private var text = "1"
+    @State private var hovering = false
     @FocusState private var focused: Bool
 
+    private var digits: Int { String(model.pageCount).count }
+
     var body: some View {
-        HStack(spacing: 7) {
-            TextField("Page", text: $text)
+        HStack(spacing: 3) {
+            TextField("Page", text: $text, prompt: Text(verbatim: ""))
                 .textFieldStyle(.plain)
-                .multilineTextAlignment(.center)
+                .multilineTextAlignment(.trailing)
                 .monospacedDigit()
-                .frame(width: max(30, CGFloat(String(model.pageCount).count) * 9 + 12), height: 26)
-                .overlay(RoundedRectangle(cornerRadius: 6)
-                    .strokeBorder(focused ? Color.accentColor : Color.primary.opacity(0.28), lineWidth: focused ? 2 : 1))
+                .foregroundStyle(Theme.fieldText)
+                .frame(width: CGFloat(min(max(text.count, 1), digits)) * 8.5 + 6)
                 .focused($focused)
-                .accessibilityLabel("Page number")
+                .accessibilityLabel("Page number, of \(model.pageCount)")
                 .onSubmit {
                     _ = model.go(toPageText: text)
                     finish()
                 }
                 .onExitCommand { finish() }
-            Text("of \(model.pageCount)").monospacedDigit().fixedSize()
+            Text("/ \(String(model.pageCount))").monospacedDigit().foregroundStyle(Color.primary.opacity(0.55)).fixedSize()
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
+        .padding(.trailing, 5) // Evens out the space inside the text field's left edge.
+        // Fits the longest page number, so the box keeps its size as pages go by.
+        .frame(width: CGFloat(digits) * 17 + 26, height: 30)
+        .background {
+            // A button, because a tap gesture in the toolbar never gets the click.
+            Button { focused = true } label: {
+                RoundedRectangle(cornerRadius: 7).fill(hovering && !focused ? Theme.hover : .clear).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHidden(true)
+        }
+        .overlay(RoundedRectangle(cornerRadius: 7)
+            .strokeBorder(Color.accentColor, lineWidth: focused ? 2 : 0)
+            .allowsHitTesting(false))
+        .onHover { hovering = $0 }
+        .pointerStyle(.horizontalText)
+        .help("Go to a page (⌥⌘G)")
+        .onChange(of: model.pageRequests) { focused = true }
         .onChange(of: model.pageIndex, initial: true) { if !focused { text = String(model.pageIndex + 1) } }
         .onChange(of: focused) {
             if focused {
@@ -220,10 +198,9 @@ struct TrailingControls: View {
                 Divider()
                 Button("PDF Info…", action: showInfo)
             } label: {
-                Image(systemName: "ellipsis.circle").font(.system(size: 14))
-                    .frame(width: 30, height: 30).contentShape(Rectangle())
+                Image(systemName: "ellipsis.circle")
             }
-            .menuStyle(.borderlessButton)
+            .menuStyle(.button)
             .menuIndicator(.hidden)
             .fixedSize()
             .accessibilityLabel("More options")

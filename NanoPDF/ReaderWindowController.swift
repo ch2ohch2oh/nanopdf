@@ -38,6 +38,7 @@ final class ReaderWindowController: NSWindowController, NSToolbarDelegate, NSMen
         window.setFrameAutosaveName("Reader")
         window.initialFirstResponder = model.canvas
         shouldCascadeWindows = true
+        model.titleChanged = { [weak self] in self?.refreshTitle() }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
@@ -45,17 +46,14 @@ final class ReaderWindowController: NSWindowController, NSToolbarDelegate, NSMen
     // MARK: Toolbar
 
     private func resizeToolbar(_ width: CGFloat) {
-        let wasCompact = model.compact
-        let hadTitle = model.showsToolbarTitle
+        let titleWidth = model.toolbarTitleWidth
         model.width = width
-        // AppKit caches the sizes of items moved into overflow, even when their SwiftUI content shrinks.
-        for item in window?.toolbar?.items ?? [] {
-            if item.itemIdentifier == .leading && (hadTitle != model.showsToolbarTitle || wasCompact != model.compact) {
-                item.view = host(LeadingControls(model: model))
-            } else if item.itemIdentifier == .center && wasCompact != model.compact {
-                item.view = host(CenterControls(model: model))
-            }
-        }
+        if titleWidth != model.toolbarTitleWidth { refreshTitle() }
+    }
+
+    /// AppKit keeps the size an item had, even when its SwiftUI content grows or shrinks, so give it a new view.
+    private func refreshTitle() {
+        window?.toolbar?.items.first { $0.itemIdentifier == .leading }?.view = host(LeadingControls(model: model))
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -113,6 +111,7 @@ final class ReaderWindowController: NSWindowController, NSToolbarDelegate, NSMen
     @objc func showNotes(_ sender: Any?) { model.show(.notes) }
     @objc func zoomIn(_ sender: Any?) { model.zoomIn() }
     @objc func zoomOut(_ sender: Any?) { model.zoomOut() }
+    @objc func actualSize(_ sender: Any?) { model.canvas.zoom(to: 1) }
     @objc func comfortableSize(_ sender: Any?) { model.canvas.setFit(.comfortable) }
     @objc func fitWidth(_ sender: Any?) { model.canvas.setFit(.width) }
     @objc func fitPage(_ sender: Any?) { model.canvas.setFit(.page) }
@@ -129,6 +128,7 @@ final class ReaderWindowController: NSWindowController, NSToolbarDelegate, NSMen
     @objc func goBackInHistory(_ sender: Any?) { model.canvas.goBack(sender) }
     @objc func goForwardInHistory(_ sender: Any?) { model.canvas.goForward(sender) }
     @objc func previousPage(_ sender: Any?) { model.go(toPage: max(0, model.pageIndex - (model.twoPages ? 2 : 1))) }
+    @objc func goToPage(_ sender: Any?) { model.askForPage() }
     @objc func nextPage(_ sender: Any?) { model.go(toPage: min(model.pageCount - 1, model.pageIndex + (model.twoPages ? 2 : 1))) }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
@@ -143,6 +143,7 @@ final class ReaderWindowController: NSWindowController, NSToolbarDelegate, NSMen
             return true
         case #selector(fitWidth(_:)): item.state = model.fit == .width ? .on : .off
         case #selector(fitPage(_:)): item.state = model.fit == .page ? .on : .off
+        case #selector(actualSize(_:)): item.state = model.fit == nil && model.zoomText == "100%" ? .on : .off
         case #selector(comfortableSize(_:)): item.state = model.fit == .comfortable ? .on : .off
         case #selector(goBackInHistory(_:)): return model.canvas.canGoBack
         case #selector(goForwardInHistory(_:)): return model.canvas.canGoForward

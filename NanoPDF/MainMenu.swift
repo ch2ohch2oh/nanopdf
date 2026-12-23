@@ -70,6 +70,7 @@ enum MainMenu {
             .separator(),
             item("Zoom In", #selector(ReaderWindowController.zoomIn(_:)), "+"),
             item("Zoom Out", #selector(ReaderWindowController.zoomOut(_:)), "-"),
+            item("Actual Size", #selector(ReaderWindowController.actualSize(_:)), "1"),
             item("Comfortable Size", #selector(ReaderWindowController.comfortableSize(_:)), "0"),
             item("Fit to Width", #selector(ReaderWindowController.fitWidth(_:)), "9"),
             item("Fit Whole Page", #selector(ReaderWindowController.fitPage(_:)), "8"),
@@ -98,6 +99,7 @@ enum MainMenu {
             .separator(),
             item("Previous Page", #selector(ReaderWindowController.previousPage(_:)), "\u{F700}", [.command, .option]),
             item("Next Page", #selector(ReaderWindowController.nextPage(_:)), "\u{F701}", [.command, .option]),
+            item("Go to Page…", #selector(ReaderWindowController.goToPage(_:)), "g", [.command, .option]),
         ])
 
         NSApp.windowsMenu = menu("Window", [

@@ -31,6 +31,7 @@ Highlights and notes are stored in the PDF itself as standard annotations. There
 | Action | Keys |
 |---|---|
 | Search | ⌘F |
+| Go to a page | ⌥⌘G |
 | Go back after a jump or link | ⌘[ |
 | Toggle sidebar | ⌥⌘S |
 | Contents, pages or notes in the sidebar | ⌥⌘1, ⌥⌘2 or ⌥⌘3, then the arrow keys |
@@ -39,6 +40,7 @@ Highlights and notes are stored in the PDF itself as standard annotations. There
 | Comment on selected text | ⌃⌘M |
 | Add a note to the page | ⌃⌘N |
 | Zoom in or out | ⌘+ or ⌘−, or ⌘ and scroll |
+| Actual size | ⌘1 |
 | Fit to width | ⌘9 |
 | Two pages | ⌘2 |
 | Rotate left or right | ⌘L or ⌘R |
