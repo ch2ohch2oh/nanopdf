@@ -108,11 +108,10 @@ final class ReaderModel {
 
     deinit { observers.forEach(NotificationCenter.default.removeObserver) }
 
-    /// The space between the sidebar button and the zoom controls, which take less of it in narrow windows.
-    var toolbarTitleWidth: CGFloat { min(260, width / 2 - (compact ? 260 : 280)) }
+    /// The space between the sidebar button and the zoom controls.
+    var toolbarTitleWidth: CGFloat { min(260, width / 2 - 244) }
     /// Any shorter and the name is cut down to a few meaningless letters.
     var showsToolbarTitle: Bool { toolbarTitleWidth >= 90 }
-    var compact: Bool { width < Theme.toolbarCompactWidth }
 
     // Keep space for the search box and annotation controls, even in the smallest window.
     private func boundedPanelWidth(_ value: CGFloat) -> CGFloat {
@@ -345,6 +344,10 @@ final class ReaderModel {
         }
     }
 
+    /// Goes up each time Go to Page is chosen, which starts typing in the toolbar's page box.
+    private(set) var pageRequests = 0
+    func askForPage() { pageRequests += 1 }
+
     /// Returns false and explains why if the text isn't a page in this document.
     func go(toPageText text: String) -> Bool {
         guard let number = Int(text.trimmingCharacters(in: .whitespaces)), (1...max(1, pageCount)).contains(number) else {
@@ -385,32 +388,8 @@ final class ReaderModel {
 
     var zoomText: String { "\(Int((zoom * 100).rounded()))%" }
 
-    /// Accept a number with an optional trailing percent sign. Keep automatic fit on unchanged input.
-    func zoom(toText text: String) {
-        var digits = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if digits.hasSuffix("%") {
-            digits.removeLast()
-            digits = digits.trimmingCharacters(in: .whitespaces)
-        }
-        digits = digits.replacingOccurrences(of: ",", with: ".")
-        let range = Canvas.zoomRange
-        guard digits.allSatisfy({ $0.isASCII && ($0.isNumber || $0 == ".") }),
-              let percent = Double(digits), percent.isFinite, percent > 0 else {
-            showMessage("Enter a zoom from \(Int(range.lowerBound * 100))% to \(Int(range.upperBound * 100))%")
-            return
-        }
-        guard digits + "%" != zoomText else { return }
-        let scale = percent / 100
-        if !range.contains(scale) {
-            let limit = scale < range.lowerBound ? range.lowerBound : range.upperBound
-            showMessage("Zoom limited to \(Int(limit * 100))%")
-        }
-        canvas.zoom(to: scale)
-    }
-
     func zoomIn() { canvas.zoom(to: ((zoom * 10).rounded() + 1) / 10) }
     func zoomOut() { canvas.zoom(to: ((zoom * 10).rounded() - 1) / 10) }
-    func toggleFit() { canvas.setFit(fit == .width ? .page : .width) }
 
     func toggleTwoPages() {
         let page = pageIndex

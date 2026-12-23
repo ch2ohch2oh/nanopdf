@@ -11,7 +11,6 @@ enum Theme {
     static let pressed = Color.primary.opacity(0.12)
     /// Matches the labels beside it. The usual color would fade in inactive windows and look disabled.
     static let fieldText = Color.primary.opacity(0.85)
-    static let toolbarCompactWidth: CGFloat = 750
 
     private static func dynamic(light: CGFloat, dark: CGFloat) -> NSColor {
         NSColor(name: nil) { appearance in

@@ -99,6 +99,7 @@ enum MainMenu {
             .separator(),
             item("Previous Page", #selector(ReaderWindowController.previousPage(_:)), "\u{F700}", [.command, .option]),
             item("Next Page", #selector(ReaderWindowController.nextPage(_:)), "\u{F701}", [.command, .option]),
+            item("Go to Page…", #selector(ReaderWindowController.goToPage(_:)), "g", [.command, .option]),
         ])
 
         NSApp.windowsMenu = menu("Window", [
