@@ -11,15 +11,16 @@ struct LeadingControls: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            Button("Contents", systemImage: "list.bullet") { model.panelOpen.toggle() }
+            Button("Sidebar", systemImage: "sidebar.left") { model.panelOpen.toggle() }
                 .buttonStyle(FlatButtonStyle(isOn: model.panelOpen))
-                .help(model.panelOpen ? "Hide contents (⌥⌘S)" : "Show contents (⌥⌘S)")
-            if !model.compact {
-                Text(model.fileName).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
-                    .frame(maxWidth: max(80, min(260, model.width / 2 - 270)), alignment: .leading)
-                    .fixedSize(horizontal: true, vertical: false).padding(.leading, 8)
-            }
+                .help(model.panelOpen ? "Hide sidebar (⌥⌘S)" : "Show sidebar (⌥⌘S)")
+                .layoutPriority(1)
+            Text(model.fileName).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
+                .frame(maxWidth: max(60, min(260, model.width / 2 - 295)), alignment: .leading)
+                .padding(.leading, 8)
+                .help(model.fileName)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .labelStyle(.iconOnly)
         .disabled(model.isLocked)
     }
@@ -57,11 +58,43 @@ struct CenterControls: View {
             if !model.compact {
                 ZoomField(model: model)
             }
+            Menu {
+                ForEach([50, 75, 100, 125, 150, 200, 300, 400], id: \.self) { percent in
+                    Button {
+                        model.canvas.zoom(to: CGFloat(percent) / 100)
+                        model.focusPage()
+                    } label: {
+                        if model.fit == nil && model.zoomText == "\(percent)%" {
+                            Label("\(percent)%", systemImage: "checkmark")
+                        } else {
+                            Text("\(percent)%")
+                        }
+                    }
+                }
+                Divider()
+                Button("Comfortable Size") { model.canvas.setFit(.comfortable) }
+                Button("Fit to Width") { model.canvas.setFit(.width) }
+                Button("Fit Whole Page") { model.canvas.setFit(.page) }
+            } label: {
+                HStack(spacing: 2) {
+                    if model.compact { Text(model.zoomText).monospacedDigit() }
+                    Image(systemName: "chevron.down").font(.caption2.bold())
+                }
+                .frame(width: model.compact ? 56 : 16, height: 26)
+                .contentShape(Rectangle())
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .accessibilityLabel("Zoom presets")
+            .help("Zoom presets and page fitting")
             Button("Zoom in", systemImage: "plus") { model.zoomIn() }.help("Zoom in (⌘+)")
                 .disabled(model.zoom >= Canvas.zoomRange.upperBound)
-            Button(model.fit == .width ? "Fit whole page" : "Fit to width",
-                   systemImage: model.fit == .width ? "arrow.up.and.down.square" : "arrow.left.and.right.square") { model.toggleFit() }
-                .help(model.fit == .width ? "Fit whole page (⌘8)" : "Fit to width (⌘9)")
+            if !model.compact {
+                Button(model.fit == .width ? "Fit whole page" : "Fit to width",
+                       systemImage: model.fit == .width ? "arrow.up.and.down.square" : "arrow.left.and.right.square") { model.toggleFit() }
+                    .help(model.fit == .width ? "Fit whole page (⌘8)" : "Fit to width (⌘9)")
+            }
             Separator()
             PageField(model: model)
         }
@@ -152,19 +185,47 @@ private struct PageField: View {
 
 struct TrailingControls: View {
     let model: ReaderModel
+    let showInfo: () -> Void
 
     var body: some View {
         HStack(spacing: 2) {
-            // Only shown when there's something to save. It keeps its place so Search never moves.
+            // Reserve one slot for Save and its confirmation so Search never moves.
             Button { model.save() } label: { SaveIcon() }
                 .accessibilityLabel("Save")
                 .help("Save (⌘S)")
                 .opacity(model.edited ? 1 : 0)
                 .disabled(!model.edited)
                 .accessibilityHidden(!model.edited)
+                .overlay {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Color.green.opacity(0.8))
+                        .opacity(model.showingSaved ? 1 : 0)
+                        .animation(model.edited || model.showingSaved ? nil : .easeOut(duration: 0.2),
+                                   value: model.showingSaved)
+                        .accessibilityLabel("Saved")
+                        .accessibilityHidden(!model.showingSaved)
+                        .allowsHitTesting(false)
+                }
             Button("Search", systemImage: "magnifyingglass") { model.searchOpen ? model.closeSearch() : model.openSearch() }
                 .buttonStyle(FlatButtonStyle(isOn: model.searchOpen))
                 .help("Search (⌘F)")
+            Menu {
+                Toggle("Dark Pages", isOn: Bindable(Night.shared).isOn)
+                Toggle("Two Pages", isOn: Binding(get: { model.twoPages }, set: { enabled in
+                    if enabled != model.twoPages { model.toggleTwoPages() }
+                }))
+                Divider()
+                Button("PDF Info…", action: showInfo)
+            } label: {
+                Image(systemName: "ellipsis.circle").font(.system(size: 14))
+                    .frame(width: 30, height: 30).contentShape(Rectangle())
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .accessibilityLabel("More options")
+            .help("More options")
         }
         .labelStyle(.iconOnly)
         .buttonStyle(FlatButtonStyle())

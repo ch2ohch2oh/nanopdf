@@ -167,7 +167,7 @@ private struct Thumbnail: View {
     }
 
     private var size: CGSize {
-        let width = min(122, model.panelWidth - 44)
+        let width: CGFloat = 122
         guard let page = model.pdf.page(at: index) else { return CGSize(width: width, height: width * 1.3) }
         let box = page.bounds(for: .cropBox)
         guard box.width > 0, box.height > 0 else { return CGSize(width: width, height: width * 1.3) }

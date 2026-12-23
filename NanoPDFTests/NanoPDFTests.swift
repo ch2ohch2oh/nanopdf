@@ -323,9 +323,32 @@ final class NanoPDFTests: XCTestCase {
         RunLoop.main.run(until: Date() + 0.1)
         XCTAssertFalse(document.isDocumentEdited)
         XCTAssertFalse(model.edited, "the Save icon goes away")
+        XCTAssertTrue(model.showingSaved, "Save As confirms the completed write")
         XCTAssertEqual(marks(in: try XCTUnwrap(PDFDocument(url: url))).map(\.comment), ["Half a thought"])
         document.undoManager?.undo()
         XCTAssertTrue(marks(in: document.pdf).isEmpty, "undo still works after saving")
+    }
+
+    func testSaveConfirmationExpiresAndYieldsToEdits() throws {
+        let (document, model, _) = try openFile(makePDF(pages: [["Words"]]))
+        defer { document.close() }
+        let page = try XCTUnwrap(document.pdf.page(at: 0))
+        XCTAssertFalse(model.showingSaved)
+        model.addNote(at: CGPoint(x: 300, y: 400), on: page)
+        model.draft = "First"
+        model.save()
+        wait { model.showingSaved }
+        XCTAssertTrue(model.showingSaved)
+        model.addNote(at: CGPoint(x: 150, y: 400), on: page)
+        model.draft = "Second"
+        XCTAssertTrue(model.edited)
+        XCTAssertFalse(model.showingSaved)
+        document.save(nil)
+        wait { model.showingSaved }
+        XCTAssertTrue(model.showingSaved)
+        wait(upTo: 2.5) { !model.showingSaved }
+        XCTAssertFalse(model.showingSaved)
+        XCTAssertFalse(model.edited)
     }
 
     func testRepairLeavesOtherFilesAlone() throws {
@@ -387,6 +410,53 @@ final class NanoPDFTests: XCTestCase {
         XCTAssertEqual(marks(in: document.pdf).map(\.comment), ["Look here"])
     }
 
+    func testEscapeCancelsOnlyAnnotationText() throws {
+        let (document, model) = try open(makePDF(pages: [["Words"]]))
+        let page = try XCTUnwrap(document.pdf.page(at: 0))
+        model.addNote(at: CGPoint(x: 300, y: 400), on: page)
+        model.draft = "Never mind"
+        model.escape()
+        XCTAssertNil(model.bubble)
+        XCTAssertTrue(page.annotations.isEmpty)
+        XCTAssertFalse(document.isDocumentEdited)
+        XCTAssertFalse(document.undoManager?.canUndo ?? false)
+
+        model.canvas.setCurrentSelection(page.selection(for: NSRange(location: 0, length: 5)), animate: false)
+        model.startComment()
+        model.draft = "Original"
+        model.closeBubble()
+        let mark = try XCTUnwrap(marks(in: document.pdf).first)
+        model.clicked(mark)
+        model.draft = "Replacement"
+        model.escape()
+        XCTAssertEqual(mark.comment, "Original")
+        XCTAssertFalse(model.hasDraft)
+        XCTAssertNil(model.bubble)
+    }
+
+    func testEscapeKeepsExistingNoteAndTrashOffersUndo() throws {
+        let (document, model) = try open(makePDF(pages: [["Words"]]))
+        let (_, step) = try steps(document)
+        let page = try XCTUnwrap(document.pdf.page(at: 0))
+        step {
+            model.addNote(at: CGPoint(x: 300, y: 400), on: page)
+            model.draft = "Keep me"
+            model.closeBubble()
+        }
+        let note = try XCTUnwrap(Mark.all(on: page).first)
+        model.clicked(note)
+        model.draft = ""
+        model.escape()
+        XCTAssertEqual(Mark.all(on: page).first?.comment, "Keep me")
+        XCTAssertNil(model.toast)
+        step { model.clicked(note); model.removeBubbleMark() }
+        XCTAssertTrue(page.annotations.isEmpty)
+        XCTAssertEqual(model.toast?.text, "Note removed")
+        XCTAssertEqual(model.toast?.canUndo, true)
+        model.undoLast()
+        XCTAssertEqual(Mark.all(on: page).first?.comment, "Keep me")
+    }
+
     func testEmptyStickyNoteLeavesNoTrace() throws {
         let (document, model) = try open(makePDF(pages: [["Words"]]))
         let page = document.pdf.page(at: 0)!
@@ -440,9 +510,11 @@ final class NanoPDFTests: XCTestCase {
             model.zoom(toText: text)
             XCTAssertEqual(model.zoomText, "\(percent)%", "typed \(text)")
         }
-        for text in ["", "%", "abc", "-50", "0", "1e3", "1.2.3", "inf"] {
+        XCTAssertEqual(model.toast?.text, "Zoom limited to 600%")
+        for text in ["", "%", "abc", "-50", "0", "1e3", "1.2.3", "inf", "1%50", "1 50", "50%%"] {
             model.zoom(toText: text)
             XCTAssertEqual(model.zoomText, "600%", "typed \(text)")
+            XCTAssertEqual(model.toast?.text, "Enter a zoom from 20% to 600%")
         }
         model.canvas.setFit(.width)
         model.zoom(toText: model.zoomText)
@@ -561,6 +633,84 @@ final class NanoPDFTests: XCTestCase {
         model.clicked(underlined)
         window.appearance = NSAppearance(named: .darkAqua)
         try picture("5-dark")
+    }
+
+    func testSidebarRestoresPreferredWidthAfterResizeAndReopen() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let document = PDFFileDocument()
+        try document.read(from: makePDF(pages: [["Words"]]), ofType: "com.adobe.pdf")
+        let model = ReaderModel(document: document, defaults: defaults)
+        XCTAssertEqual(model.panelWidth(), 240)
+        XCTAssertEqual(model.panelWidth(offset: 900), 480)
+        model.resizePanel(by: 120)
+        model.width = 520
+        XCTAssertEqual(model.panelWidth(), 212)
+        model.width = 640
+        XCTAssertEqual(model.panelWidth(offset: -20), 300)
+        model.width = 1080
+        XCTAssertEqual(model.panelWidth(), 360)
+        let reopened = ReaderModel(document: document, defaults: defaults)
+        XCTAssertEqual(reopened.panelWidth(), 360)
+        reopened.resizePanel(by: -900)
+        XCTAssertEqual(reopened.panelWidth(), 212)
+        reopened.resetPanelWidth()
+        XCTAssertEqual(reopened.panelWidth(), 240)
+        XCTAssertEqual(ReaderModel(document: document, defaults: defaults).panelWidth(), 240)
+    }
+
+    func testDragSidebarDivider() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let document = PDFFileDocument()
+        try document.read(from: makePDF(pages: [["Words"]]), ofType: "com.adobe.pdf")
+        let model = ReaderModel(document: document, defaults: defaults)
+        model.panelOpen = true
+        let controller = ReaderWindowController(model: model)
+        defer { controller.close() }
+        let window = try XCTUnwrap(controller.window)
+        window.setContentSize(NSSize(width: 960, height: 600))
+        window.layoutIfNeeded()
+        RunLoop.main.run(until: Date() + 0.2)
+        let handle = try XCTUnwrap(window.contentView?.hitTest(NSPoint(x: 238, y: 310)))
+        func send(_ type: NSEvent.EventType, x: CGFloat, clicks: Int = 1) throws {
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: NSPoint(x: x, y: 310),
+                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 1, clickCount: clicks, pressure: 1))
+            switch type {
+            case .leftMouseDown: handle.mouseDown(with: event)
+            case .leftMouseDragged: handle.mouseDragged(with: event)
+            case .leftMouseUp: handle.mouseUp(with: event)
+            default: XCTFail("Unexpected mouse event")
+            }
+            RunLoop.main.run(until: Date() + 0.05)
+        }
+        try send(.leftMouseDown, x: 238)
+        try send(.leftMouseDragged, x: 258)
+        try send(.leftMouseDragged, x: 318)
+        XCTAssertEqual(model.canvas.convert(model.canvas.bounds, to: nil).minX, 321, accuracy: 1)
+        try send(.leftMouseUp, x: 318)
+        XCTAssertEqual(model.panelWidth(), 320, accuracy: 1)
+        try send(.leftMouseDown, x: 318, clicks: 2)
+        XCTAssertEqual(model.panelWidth(), 240)
+    }
+
+    func testToolbarFitsAtCompactAndRegularWidths() throws {
+        let document = PDFFileDocument()
+        try document.read(from: makePDF(pages: [["Words"]]), ofType: "com.adobe.pdf")
+        document.makeWindowControllers()
+        defer { document.close() }
+        let window = try XCTUnwrap(document.windowControllers.first?.window)
+        let toolbar = try XCTUnwrap(window.toolbar)
+        for width in [1080, 520, 720] {
+            window.setContentSize(NSSize(width: width, height: 600))
+            window.layoutIfNeeded()
+            RunLoop.main.run(until: Date() + 0.25)
+            let visible = try XCTUnwrap(toolbar.visibleItems)
+            XCTAssertEqual(visible.filter { $0.view != nil }.count, 3, "Toolbar overflow at \(width)")
+        }
     }
 
     func testTypingInTheZoomFieldOfTheToolbar() throws {
@@ -754,6 +904,38 @@ final class NanoPDFTests: XCTestCase {
         XCTAssertEqual(store.place(for: folder.appending(path: "a.pdf"))?.page, 2, "the place is still remembered")
         read("c.pdf", at: Date() + 1)
         XCTAssertEqual(recent(), ["c.pdf"], "reading a file again brings it back")
+    }
+
+    func testPinnedFilesSurviveReadingAndClearingHistory() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let folder = FileManager.default.temporaryDirectory.appending(path: suite)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: folder)
+        }
+        let store = ReadingStore(defaults: defaults)
+        let files = (1...8).map { folder.appending(path: "\($0).pdf") }
+        for (index, url) in files.enumerated() {
+            try Data().write(to: url)
+            store.save(.init(page: 0, pageCount: 5, date: Date() - Double(20 - index)), for: url)
+        }
+        let first = files[0]
+        let shelf = Shelf(store: store)
+        shelf.reload()
+        XCTAssertEqual(shelf.books.count, 8)
+        shelf.togglePin(try XCTUnwrap(shelf.books.last))
+        XCTAssertEqual(shelf.books.first?.url, first)
+        XCTAssertEqual(shelf.books.first?.pinned, true)
+        XCTAssertEqual(store.recent(2).map(\.url), [first, files[7]])
+        store.save(.init(page: 3, pageCount: 5), for: first)
+        let reopened = ReadingStore(defaults: defaults)
+        reopened.clearRecent()
+        XCTAssertEqual(reopened.recent(6).map(\.url), [first])
+        reopened.togglePin(for: first)
+        XCTAssertTrue(reopened.recent(6).isEmpty)
+        XCTAssertEqual(reopened.place(for: first)?.page, 3)
     }
 
     func testInfoListsOnlyWhatThePDFSays() throws {

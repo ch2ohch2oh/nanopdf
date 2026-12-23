@@ -4,12 +4,22 @@ import UniformTypeIdentifiers
 
 struct ReaderView: View {
     @Bindable var model: ReaderModel
+    @State private var sidebarOffset: CGFloat = 0
 
     var body: some View {
         HStack(spacing: 0) {
             if model.panelOpen, !model.isLocked {
-                SidePanel(model: model).frame(width: model.panelWidth)
-                Divider()
+                SidePanel(model: model).frame(width: model.panelWidth(offset: sidebarOffset))
+                SidebarDivider(model: model, offset: $sidebarOffset)
+                    .frame(width: 9).padding(.horizontal, -4).zIndex(1)
+                    .help("Drag to resize the sidebar. Double-click to reset.")
+                    .accessibilityElement()
+                    .accessibilityLabel("Sidebar width")
+                    .accessibilityValue("\(Int(model.panelWidth())) points")
+                    .accessibilityAdjustableAction { direction in
+                        model.resizePanel(by: direction == .increment ? 16 : -16)
+                    }
+                    .onDisappear { sidebarOffset = 0 }
             }
             GeometryReader { area in
                 ZStack(alignment: .topLeading) {
@@ -32,6 +42,54 @@ struct ReaderView: View {
         .overlay(alignment: .top) { Divider() }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { model.width = $0 }
         .onDrop(of: [.fileURL], isTargeted: nil, perform: PDFDrop.open)
+    }
+}
+
+private struct SidebarDivider: NSViewRepresentable {
+    let model: ReaderModel
+    @Binding var offset: CGFloat
+
+    func makeNSView(context: Context) -> Handle { Handle() }
+
+    func updateNSView(_ view: Handle, context: Context) {
+        view.divider = self
+    }
+
+    final class Handle: NSView {
+        var divider: SidebarDivider?
+        private var startX: CGFloat?
+
+        override func resetCursorRects() {
+            addCursorRect(bounds, cursor: .columnResize)
+        }
+
+        override func draw(_ dirtyRect: NSRect) {
+            let dragging = startX != nil
+            (dragging ? NSColor.controlAccentColor : .separatorColor).setFill()
+            bounds.insetBy(dx: dragging ? 3 : 4, dy: 0).fill()
+        }
+
+        override func mouseDown(with event: NSEvent) {
+            if event.clickCount == 2 {
+                divider?.model.resetPanelWidth()
+                return
+            }
+            startX = event.locationInWindow.x
+            needsDisplay = true
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            guard let startX else { return }
+            divider?.offset = event.locationInWindow.x - startX
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            guard let startX else { return }
+            divider?.model.resizePanel(by: event.locationInWindow.x - startX)
+            divider?.offset = 0
+            self.startX = nil
+            needsDisplay = true
+        }
     }
 }
 
@@ -64,6 +122,7 @@ struct SelectionBubble: View {
     let area: CGSize
     @State private var size = CGSize(width: 300, height: 38)
     @FocusState private var writing: Bool
+    @State private var hoveringTrash = false
 
     var body: some View {
         content
@@ -91,7 +150,7 @@ struct SelectionBubble: View {
         } else {
             HStack(alignment: .top, spacing: 2) {
                 editor.padding(.leading, 14).padding(.vertical, 12)
-                removeButton.foregroundStyle(.secondary).padding([.top, .trailing], 5)
+                removeButton.padding([.top, .trailing], 5)
             }
             .frame(width: 270)
         }
@@ -125,7 +184,9 @@ struct SelectionBubble: View {
         Button("Remove", systemImage: "trash") { model.removeBubbleMark() }
             .labelStyle(.iconOnly)
             .buttonStyle(FlatButtonStyle())
-            .help("Remove")
+            .foregroundStyle(hoveringTrash ? Color.red : Color.secondary)
+            .onHover { hoveringTrash = $0 }
+            .help(bubble.mark?.isSticky == true ? "Remove note" : "Remove annotation and any comment")
     }
 
     /// Pressing the style it already has turns it back into a highlight.

@@ -136,6 +136,9 @@ class PDFFileDocument: NSDocument {
         finishWriting()
         super.save(to: url, ofType: typeName, for: saveOperation) { error in
             if error == nil, saveOperation != .saveToOperation { self.signatureGivenUp = true }
+            if error == nil, saveOperation == .saveOperation || saveOperation == .saveAsOperation {
+                self.model?.showSaved()
+            }
             completionHandler(error)
         }
     }

@@ -35,6 +35,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSWorkspace.shared.open(URL(string: "https://github.com/ch2ohch2oh/nanopdf/releases/latest")!)
     }
 
+    func refreshStartWindow() {
+        if start.window?.isVisible == true { start.present() }
+    }
+
     func documentOpened() { start.close() }
 
     func documentClosed() {
@@ -44,11 +48,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-/// Makes Clear Menu, under Open Recent, empty the start window as well.
+/// Makes Clear Menu, under Open Recent, clear unpinned history in the start window.
 final class DocumentController: NSDocumentController {
     override func clearRecentDocuments(_ sender: Any?) {
         super.clearRecentDocuments(sender)
         ReadingStore.shared.clearRecent()
+        (NSApp.delegate as? AppDelegate)?.refreshStartWindow()
     }
 }
 

@@ -18,6 +18,7 @@ You only need to do this once for each version.
 
 ## What it does
 
+- **Recent PDFs:** switch between covers and a list with folder paths. Pin files to keep them at the top, even after clearing Open Recent.
 - **Read:** contents, page thumbnails, search, two pages side by side, and dark pages. It reopens each file where you left off.
 - **Mark up:** select text to highlight, underline, strike through or comment. Add a note anywhere on a page.
 - **Fill in forms** and save your answers in the PDF.
@@ -30,7 +31,7 @@ Highlights and notes are stored in the PDF itself as standard annotations. There
 | Action | Keys |
 |---|---|
 | Search | ⌘F |
-| Show contents | ⌥⌘S |
+| Toggle sidebar | ⌥⌘S |
 | PDF info | ⌘I |
 | Highlight selected text | ⌃⌘H |
 | Comment on selected text | ⌃⌘M |

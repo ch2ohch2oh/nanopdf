@@ -41,7 +41,16 @@ final class ReaderModel {
     private(set) var twoPages = false
     var width: CGFloat = 1000
     var isLocked = false
-    var edited = false
+    var edited = false {
+        didSet {
+            if edited && showingSaved {
+                savedIndicatorTask?.cancel()
+                showingSaved = false
+            }
+        }
+    }
+    private(set) var showingSaved = false
+    @ObservationIgnored private var savedIndicatorTask: Task<Void, Never>?
 
     var panelOpen = false
     var panel = Panel.contents
@@ -79,7 +88,13 @@ final class ReaderModel {
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var searchStart = 0
 
-    init(document: PDFFileDocument) {
+    private let defaults: UserDefaults
+    private static let sidebarKey = "sidebarWidth"
+    private var preferredPanelWidth: CGFloat?
+
+    init(document: PDFFileDocument, defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        preferredPanelWidth = (defaults.object(forKey: Self.sidebarKey) as? Double).map { CGFloat($0) }
         self.document = document
         pdf = document.pdf
         fileName = document.displayName ?? ""
@@ -93,7 +108,30 @@ final class ReaderModel {
     deinit { observers.forEach(NotificationCenter.default.removeObserver) }
 
     var compact: Bool { width < Theme.toolbarCompactWidth }
-    var panelWidth: CGFloat { min(240, max(212, width * 0.3)) }
+
+    // Keep space for the search box and annotation controls, even in the smallest window.
+    private func boundedPanelWidth(_ value: CGFloat) -> CGFloat {
+        max(212, min(value, 480, width / 2, width - 308))
+    }
+
+    func panelWidth(offset: CGFloat = 0) -> CGFloat {
+        let preferred = preferredPanelWidth ?? min(240, width * 0.3)
+        // Start a drag at the visible divider even when the saved size is currently constrained.
+        return boundedPanelWidth(boundedPanelWidth(preferred) + offset)
+    }
+
+    func resizePanel(by offset: CGFloat) {
+        let newWidth = panelWidth(offset: offset)
+        guard newWidth != panelWidth() else { return }
+        preferredPanelWidth = newWidth
+        defaults.set(Double(newWidth), forKey: Self.sidebarKey)
+    }
+
+    func resetPanelWidth() {
+        preferredPanelWidth = nil
+        defaults.removeObject(forKey: Self.sidebarKey)
+    }
+
     /// Shown in the toolbar. The document updates it when the file gets a new name.
     var fileName: String
 
@@ -302,12 +340,27 @@ final class ReaderModel {
 
     var zoomText: String { "\(Int((zoom * 100).rounded()))%" }
 
-    /// Takes "150" or "150%". Anything else is ignored, and so is the current value, which keeps fit to width on.
+    /// Accept a number with an optional trailing percent sign. Keep automatic fit on unchanged input.
     func zoom(toText text: String) {
-        let digits = text.filter { !$0.isWhitespace && $0 != "%" }.replacingOccurrences(of: ",", with: ".")
-        guard !digits.isEmpty, digits.allSatisfy({ $0.isASCII && ($0.isNumber || $0 == ".") }),
-              let percent = Double(digits), percent > 0, digits + "%" != zoomText else { return }
-        canvas.zoom(to: percent / 100)
+        var digits = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if digits.hasSuffix("%") {
+            digits.removeLast()
+            digits = digits.trimmingCharacters(in: .whitespaces)
+        }
+        digits = digits.replacingOccurrences(of: ",", with: ".")
+        let range = Canvas.zoomRange
+        guard digits.allSatisfy({ $0.isASCII && ($0.isNumber || $0 == ".") }),
+              let percent = Double(digits), percent.isFinite, percent > 0 else {
+            showMessage("Enter a zoom from \(Int(range.lowerBound * 100))% to \(Int(range.upperBound * 100))%")
+            return
+        }
+        guard digits + "%" != zoomText else { return }
+        let scale = percent / 100
+        if !range.contains(scale) {
+            let limit = scale < range.lowerBound ? range.lowerBound : range.upperBound
+            showMessage("Zoom limited to \(Int(limit * 100))%")
+        }
+        canvas.zoom(to: scale)
     }
 
     func zoomIn() { canvas.zoom(to: ((zoom * 10).rounded() + 1) / 10) }
@@ -593,6 +646,15 @@ final class ReaderModel {
         toast = nil
     }
 
+    func showSaved() {
+        guard !edited else { return }
+        savedIndicatorTask?.cancel()
+        showingSaved = true
+        savedIndicatorTask = .after(.milliseconds(1500)) { [weak self] in
+            self?.showingSaved = false
+        }
+    }
+
     func save() {
         // Saving puts in whatever is still being typed. Doing that here first would briefly clear `edited`.
         if edited { document?.save(nil) } else { closeBubble() }
@@ -608,9 +670,16 @@ final class ReaderModel {
 
     /// Escape closes whatever is on top.
     func escape() {
-        if bubble != nil {
-            closeBubble()
+        if let bubble {
+            // Cancel only the draft. A new sticky note has no saved annotation to keep.
+            if let mark = bubble.mark, mark == pendingNote {
+                removeBubbleMark()
+            } else {
+                self.bubble = nil
+                draft = bubble.mark?.comment ?? ""
+            }
             canvas.clearSelection()
+            if bubble.isWriting { focusPage() }
         } else if searchOpen {
             closeSearch()
         }

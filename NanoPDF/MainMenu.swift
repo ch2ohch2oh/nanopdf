@@ -58,7 +58,7 @@ enum MainMenu {
         ])
 
         _ = menu("View", [
-            item("Show Contents", #selector(ReaderWindowController.toggleContents(_:)), "s", [.command, .option]),
+            item("Show Sidebar", #selector(ReaderWindowController.toggleContents(_:)), "s", [.command, .option]),
             .separator(),
             item("Zoom In", #selector(ReaderWindowController.zoomIn(_:)), "+"),
             item("Zoom Out", #selector(ReaderWindowController.zoomOut(_:)), "-"),

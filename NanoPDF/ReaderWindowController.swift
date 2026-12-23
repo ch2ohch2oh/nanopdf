@@ -58,7 +58,7 @@ final class ReaderWindowController: NSWindowController, NSToolbarDelegate, NSMen
         switch id {
         case .leading: item.view = host(LeadingControls(model: model))
         case .center: item.view = host(CenterControls(model: model))
-        case .trailing: item.view = host(TrailingControls(model: model))
+        case .trailing: item.view = host(TrailingControls(model: model) { [weak self] in self?.showInfo(nil) })
         default: return nil
         }
         return item
@@ -113,7 +113,7 @@ final class ReaderWindowController: NSWindowController, NSToolbarDelegate, NSMen
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
-        case #selector(toggleContents(_:)): item.title = model.panelOpen ? "Hide Contents" : "Show Contents"
+        case #selector(toggleContents(_:)): item.title = model.panelOpen ? "Hide Sidebar" : "Show Sidebar"
         case #selector(toggleTwoPages(_:)): item.state = model.twoPages ? .on : .off
         case #selector(toggleNight(_:)):
             item.state = Night.shared.isOn ? .on : .off
